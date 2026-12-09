@@ -4,7 +4,8 @@
 
 **Do Gerber à placa fresada: um CAM para fabricar PCBs em casa com fresadoras e lasers GRBL.**
 
-![Versão](https://img.shields.io/badge/versão-0.4.0-2f81f7)
+[![Versão](https://img.shields.io/github/v/release/joao-goncalves-eng/BrokCAM?label=versão&color=2f81f7)](https://github.com/joao-goncalves-eng/BrokCAM/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/joao-goncalves-eng/BrokCAM/total?label=downloads)](https://github.com/joao-goncalves-eng/BrokCAM/releases)
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![Qt](https://img.shields.io/badge/PySide6-Qt%206-41CD52?logo=qt&logoColor=white)
 ![GRBL](https://img.shields.io/badge/GRBL-1.1-orange)
@@ -91,31 +92,37 @@ Atalho para iniciantes: *Operações → Assistente "Gerber → GRBL em 4 passos
 
 ## Instalação
 
-### Executável (mais fácil)
+**[⬇ Baixar a versão mais recente](https://github.com/joao-goncalves-eng/BrokCAM/releases/latest)**
+— nenhuma das opções abaixo precisa de Python instalado:
 
-Baixe `BrokCAM-<versão>-windows-x64.zip` em
-[Releases](https://github.com/joao-goncalves-eng/BrokCAM/releases), extraia e abra
-`BrokCAM\BrokCAM.exe` — não precisa instalar Python. Na primeira vez o Windows SmartScreen pode
-avisar "editor desconhecido" (o executável não é assinado): clique em *Mais informações → Executar
-assim mesmo*.
+| Sistema | Arquivo (em *Assets*) | Como usar |
+|---|---|---|
+| **Windows 10/11 64 bits** (recomendado) | `BrokCAM-<versão>-windows-x64-instalador.exe` | Execute e siga o assistente; cria atalhos no Menu Iniciar |
+| Windows — portátil | `BrokCAM-<versão>-windows-x64.zip` | Extraia e abra `BrokCAM\BrokCAM.exe` |
+| Linux x86-64 | `BrokCAM-<versão>-linux-x64.tar.gz` | `tar -xzf …` e rode `BrokCAM/BrokCAM` |
 
-Para gerar o executável a partir do código: `GerarExecutavel.bat` (cria `dist\BrokCAM\` e o
-`.zip`, e testa o resultado).
+O executável não é assinado: na primeira vez o Windows SmartScreen pode avisar "editor
+desconhecido" → *Mais informações → Executar assim mesmo*.
 
-### A partir do código
+### A partir do código-fonte
 
-Requer **Python 3.11** no Windows (o código também roda em Linux, mas o foco atual é Windows).
+Requer **Python 3.11 (64 bits)**. Resumo para Windows:
 
 ```powershell
 git clone https://github.com/joao-goncalves-eng/BrokCAM.git
 cd BrokCAM
-python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe run.py
 ```
 
-Depois da primeira instalação basta dar duplo clique em `BrokCAM.bat` — ou rode `CriarAtalho.bat`
-uma vez para ter o BrokCAM com ícone próprio na Área de Trabalho e no Menu Iniciar.
+No Linux/macOS: `python3 -m venv .venv`, `.venv/bin/python -m pip install -r requirements.txt` e
+`./BrokCAM.sh`. Depois da primeira vez, no Windows basta o duplo clique em `BrokCAM.bat` (ou rode
+`CriarAtalho.bat` uma vez para ter atalhos com ícone).
+
+📘 **Passo a passo completo** — requisitos, Linux e macOS, drivers USB (CH340), permissão da porta
+serial, atualização, testes, como gerar o executável e solução de problemas:
+**[docs/INSTALACAO.md](docs/INSTALACAO.md)**.
 
 ## Arquitetura
 
@@ -146,7 +153,8 @@ $env:QT_QPA_PLATFORM="offscreen"
 
 ## Estado do projeto
 
-Versão **0.3.0** — em desenvolvimento ativo. Veja o [histórico de versões](CHANGELOG.md) e
+Em desenvolvimento ativo (versões 0.x). Veja o [histórico de versões](CHANGELOG.md), as
+[releases](https://github.com/joao-goncalves-eng/BrokCAM/releases) e
 [como as versões são numeradas](docs/VERSIONAMENTO.md).
 
 > ⚠️ Conexão e leitura de configurações já foram testadas numa MKS DLC32 real, mas envio de
@@ -157,7 +165,7 @@ Versão **0.3.0** — em desenvolvimento ativo. Veja o [histórico de versões](
 - [ ] Validar o fluxo completo cortando placas reais
 - [ ] Importar DXF, SVG e PDF
 - [ ] Furos fresados em hélice
-- [ ] Instalador `.exe` (PyInstaller) para usar sem Python
+- [x] Instalador para Windows e pacote para Linux, publicados automaticamente a cada versão
 - [ ] Desfazer também para mudanças de parâmetros; salvar G-code dentro do projeto
 
 ## Créditos

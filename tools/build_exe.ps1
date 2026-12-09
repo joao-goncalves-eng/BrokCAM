@@ -31,7 +31,27 @@ $zip = Join-Path $root "dist\BrokCAM-$version-windows-x64.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path (Join-Path $root "dist\BrokCAM") -DestinationPath $zip
 $mb = [math]::Round((Get-Item $zip).Length / 1MB, 1)
+
+# Instalador (opcional): só se o Inno Setup 6 estiver instalado (https://jrsoftware.org/isdl.php)
+$setup = $null
+$iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+if (-not $iscc) {
+    foreach ($c in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+                     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe")) {
+        if (Test-Path $c) { $iscc = $c; break }
+    }
+}
+if ($iscc) {
+    Write-Host "Gerando o instalador (Inno Setup)..."
+    & $iscc /Q "/DAppVersion=$version" (Join-Path $root "installer\BrokCAM.iss")
+    if ($LASTEXITCODE -ne 0) { throw "Inno Setup falhou (código $LASTEXITCODE)" }
+    $setup = Join-Path $root "dist\BrokCAM-$version-windows-x64-instalador.exe"
+} else {
+    Write-Host "Inno Setup 6 não encontrado: o instalador .exe não foi gerado (o .zip portátil sim)."
+}
+
 Write-Host ""
 Write-Host "Pronto:"
 Write-Host "  Executável: $exe"
 Write-Host "  Pacote:     $zip ($mb MB)"
+if ($setup) { Write-Host "  Instalador: $setup" }

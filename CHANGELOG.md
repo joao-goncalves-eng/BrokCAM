@@ -9,6 +9,22 @@ usa [Versionamento Semântico](https://semver.org/lang/pt-BR/) — veja
 
 _Nada ainda._
 
+## [0.4.1] — 2026-12-09
+
+### Adicionado
+- **Releases automáticas no GitHub:** a cada tag `vX.Y.Z` o GitHub Actions roda os testes, gera e
+  testa os pacotes e publica a release com notas tiradas deste arquivo
+  (`.github/workflows/release.yml`, `tools/notas_release.py`).
+- **Instalador para Windows** (`BrokCAM-<versão>-windows-x64-instalador.exe`, Inno Setup):
+  instala sem pedir administrador (ou para todos os usuários), cria atalhos no Menu Iniciar e,
+  opcionalmente, na Área de Trabalho, associa projetos `.bcam` e atualiza por cima da versão
+  anterior. `GerarExecutavel.bat` também gera o instalador quando o Inno Setup 6 está instalado.
+- **Pacote para Linux** (`BrokCAM-<versão>-linux-x64.tar.gz`) com `instalar-atalho.sh`, que cria
+  o atalho no menu de aplicativos; `BrokCAM.sh` abre o programa a partir do código no Linux/macOS.
+- **Guia de instalação** completo ([docs/INSTALACAO.md](docs/INSTALACAO.md)): pacotes prontos,
+  execução a partir do código no Windows, Linux e macOS, drivers USB, permissão da porta serial,
+  testes, geração do executável e solução de problemas.
+
 ## [0.4.0] — 2026-11-11
 
 ### Adicionado
@@ -106,6 +122,7 @@ Primeira versão publicada no GitHub.
   overrides, sonda Z, heightmap (autolevel), macros e explicação de erros e alarmes.
 - Biblioteca de ferramentas, presets, edição manual de caminhos, posicionamento e dupla face.
 
-[Não lançado]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.4.0...HEAD
+[Não lançado]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/joao-goncalves-eng/BrokCAM/releases/tag/v0.3.0

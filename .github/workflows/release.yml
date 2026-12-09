@@ -1,0 +1,210 @@
+# Gera os instaláveis do BrokCAM e publica a release no GitHub.
+#
+# - Ao enviar uma tag vX.Y.Z (git push origin vX.Y.Z): roda os testes, gera os pacotes de
+#   Windows (instalador + zip portátil) e Linux (tar.gz), testa cada executável e publica a
+#   release com as notas tiradas do CHANGELOG.md.
+# - Em Actions › Release › Run workflow: faz tudo, menos publicar (os pacotes ficam como
+#   artefatos da execução, para testar antes de lançar).
+#
+# Passo a passo do lançamento: docs/VERSIONAMENTO.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.11"
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  testes:
+    name: Testes
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Conferir versão da tag e CHANGELOG
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python tools/notas_release.py --check "${GITHUB_REF_NAME}"
+
+      - name: Bibliotecas do sistema para o Qt
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-dejavu-core
+
+      - name: Dependências
+        run: pip install -r requirements.txt
+
+      - name: Testes (sem tela)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q --ignore=tests/test_ui_screenshots.py
+
+  windows:
+    name: Windows (instalador + portátil)
+    needs: testes
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Dependências
+        run: pip install -r requirements.txt -r requirements-build.txt
+
+      - name: Versão
+        id: v
+        shell: bash
+        run: echo "version=$(python -c 'import brokcam; print(brokcam.__version__)')" >> "$GITHUB_OUTPUT"
+
+      - name: Gerar executável (PyInstaller)
+        run: python -m PyInstaller --noconfirm --clean --log-level WARN BrokCAM.spec
+
+      - name: Testar executável (--smoke-test)
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $p = Start-Process -FilePath "dist\BrokCAM\BrokCAM.exe" -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($p.ExitCode -ne 0) {
+            Write-Host "Falhou (código $($p.ExitCode)). Logs:"
+            Get-ChildItem $env:TEMP -Directory -Filter "brokcam-smoke-*" |
+              ForEach-Object { Get-Content (Join-Path $_.FullName "logs\brokcam.log") -ErrorAction SilentlyContinue }
+            exit 1
+          }
+          Write-Host "Executável ok."
+
+      - name: Pacote portátil (.zip)
+        shell: pwsh
+        run: Compress-Archive -Path "dist\BrokCAM" -DestinationPath "dist\BrokCAM-${{ steps.v.outputs.version }}-windows-x64.zip"
+
+      - name: Instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc /Q "/DAppVersion=${{ steps.v.outputs.version }}" "installer\BrokCAM.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup falhou ($LASTEXITCODE)" }
+
+      - name: Testar instalador (instala em silêncio, abre e desinstala)
+        shell: pwsh
+        run: |
+          $setup = "dist\BrokCAM-${{ steps.v.outputs.version }}-windows-x64-instalador.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "BrokCAM-instalado"
+          $p = Start-Process $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/DIR=`"$dir`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Instalação falhou ($($p.ExitCode))" }
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $p = Start-Process (Join-Path $dir "BrokCAM.exe") -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "BrokCAM instalado falhou no teste ($($p.ExitCode))" }
+          $p = Start-Process (Join-Path $dir "unins000.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Desinstalação falhou ($($p.ExitCode))" }
+          Write-Host "Instalador ok."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brokcam-windows
+          if-no-files-found: error
+          path: |
+            dist/BrokCAM-*-windows-x64.zip
+            dist/BrokCAM-*-windows-x64-instalador.exe
+
+  linux:
+    name: Linux (tar.gz)
+    needs: testes
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Bibliotecas do sistema (empacotadas junto com o Qt)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-xinerama0 libxcb-randr0 libxcb-xkb1 fonts-dejavu-core
+
+      - name: Dependências
+        run: pip install -r requirements.txt -r requirements-build.txt
+
+      - name: Versão
+        id: v
+        run: echo "version=$(python -c 'import brokcam; print(brokcam.__version__)')" >> "$GITHUB_OUTPUT"
+
+      - name: Gerar executável (PyInstaller)
+        run: python -m PyInstaller --noconfirm --clean --log-level WARN BrokCAM.spec
+
+      - name: Testar executável (--smoke-test)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: timeout 180 dist/BrokCAM/BrokCAM --smoke-test
+
+      - name: Pacote (.tar.gz)
+        run: |
+          install -m 755 tools/instalar_linux.sh dist/BrokCAM/instalar-atalho.sh
+          cp LICENSE dist/BrokCAM/LICENSE.txt
+          tar -czf "dist/BrokCAM-${{ steps.v.outputs.version }}-linux-x64.tar.gz" -C dist BrokCAM
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brokcam-linux
+          if-no-files-found: error
+          path: dist/BrokCAM-*-linux-x64.tar.gz
+
+  publicar:
+    name: Publicar release
+    needs: [windows, linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: pacotes
+          merge-multiple: true
+
+      - name: Somas de verificação
+        working-directory: pacotes
+        run: sha256sum BrokCAM-* | tee SHA256SUMS.txt
+
+      - name: Notas da release (CHANGELOG)
+        run: python3 tools/notas_release.py "${GITHUB_REF_NAME}" > notas.md
+
+      - name: Criar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versao="${GITHUB_REF_NAME#v}"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" pacotes/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file notas.md
+          else
+            gh release create "$GITHUB_REF_NAME" pacotes/* \
+              --title "BrokCAM $versao" --notes-file notas.md --verify-tag
+          fi

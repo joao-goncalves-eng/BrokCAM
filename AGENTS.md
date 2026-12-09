@@ -26,7 +26,7 @@ Máquina real do dono: **MKS DLC32 (Grbl_Esp32, firmware 1.1h)**, porta **COM19*
 
 - Ambiente: `.venv` com Python 3.11, PySide6 6.12, shapely 2.2, numpy 2.4, pyserial 3.5, pytest.
   O `python` do PATH é o do **Inkscape** (sem pip) — use sempre `.venv/Scripts/python.exe`.
-- **Não é um repositório git.** Não há histórico: faça mudanças pequenas e rode os testes.
+- Repositório git (`joao-goncalves-eng/BrokCAM`, ramo `main`): faça mudanças pequenas e rode os testes.
 - Testes de interface rodam sem tela: `QT_QPA_PLATFORM=offscreen`, `QT_QPA_FONTDIR=C:\Windows\Fonts`
   (sem isso o texto vira quadrados) e `BROKCAM_CONFIG_DIR=<pasta temporária>` (não suje as
   preferências reais em `%APPDATA%\BrokCAM`). Os arquivos `tests/test_ui*.py` já fazem isso.
@@ -144,6 +144,11 @@ UI (`brokcam/ui/`):
   `collect_submodules("brokcam")`; recursos (`ui/icons`, `ui/assets`, `tests/data`) vão em `datas` e são achados
   por `Path(__file__)`. `tools/build_exe.ps1` (via `GerarExecutavel.bat`) gera, roda `BrokCAM.exe --smoke-test`
   (código ≠ 0 se faltar módulo/recurso) e cria o `.zip`. Ao incluir um arquivo de dados novo, acrescente-o em `datas`.
+- **Releases:** `.github/workflows/release.yml` roda em cada tag `vX.Y.Z` (testes no Linux → PyInstaller no
+  Windows e no Linux com `--smoke-test` → instalador Inno Setup `installer/BrokCAM.iss`, testado instalando/
+  desinstalando em silêncio → release com notas de `tools/notas_release.py`, que também confere tag × `__version__`
+  × CHANGELOG). O `.iss` precisa ficar em UTF-8 **com BOM** (senão o Inno lê acentos como ANSI) e manter o mesmo
+  `AppId`. Guia do usuário: `docs/INSTALACAO.md` — atualize ao mudar requisitos, pacotes ou dependências.
 - **Ícone do app:** `brokcam/ui/assets/` (`brokcam.svg` mestre, `brokcam-small.svg` para 16–24 px, `.ico` e PNG
   gerados por `tools/make_app_icon.py` — rode de novo ao mudar um SVG). `icons.app_icon()`/`app_pixmap()`. O
   renderizador SVG do Qt ignora `clipPath`: desenhe formas que já sigam os cantos. `CriarAtalho.bat` →
@@ -204,7 +209,7 @@ Pendências / ideias (confirme prioridade com o dono):
   sonda e envio de programa só foram testados no simulador.
 - Importar **DXF/SVG/PDF** (o FlatCAM tinha; `_reference/appParsers/` ajuda).
 - Furos fresados são círculos em várias profundidades, não hélice (`PathOp.paths` é 2D).
-- Instalador/`.exe` (PyInstaller) para rodar sem o `.venv`.
+- Assinar os executáveis (hoje o SmartScreen avisa "editor desconhecido"); pacote para macOS (não testado).
 - O log em arquivo não registrou uma sessão do dono (08:22 de 15/10); não reproduzido — investigar
   se voltar a acontecer.
 - Desfazer não cobre mudança de parâmetros de formulário; G-code não é salvo no `.bcam`.

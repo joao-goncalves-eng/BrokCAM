@@ -8,6 +8,11 @@
 
 # Scripts do Windows precisam de CRLF
 *.bat  text eol=crlf
+*.iss  text eol=crlf
+
+# Scripts de shell e workflows precisam de LF
+*.sh   text eol=lf
+*.yml  text eol=lf
 
 # Arquivos de fabricação de teste: preservar byte a byte (os testes comparam o conteúdo)
 tests/data/** -text
