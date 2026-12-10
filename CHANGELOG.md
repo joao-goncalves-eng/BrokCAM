@@ -7,7 +7,22 @@ usa [Versionamento Semântico](https://semver.org/lang/pt-BR/) — veja
 
 ## [Não lançado]
 
-_Nada ainda._
+### Adicionado
+- **Roland MDX-40A pelo USB (experimental).** A máquina aparece como `USB:MDX-40A` na lista de
+  portas e o BrokCAM escolhe o controle certo pela porta (`brokcam/machine/hub.py`): DRO, jog,
+  zerar X/Y/Z (origem G54 gravada na máquina), ir para coordenada, spindle, overrides de avanço e
+  spindle, **sensor Z0** da Roland, parar e envio de programa. O G-code GRBL é convertido no envio
+  para o NC Code da Roland (`brokcam/gcode/roland.py`) e as trocas de ferramenta (M0) dividem o
+  programa em partes enviadas uma de cada vez. Se a máquina estiver no modo RML-1, o BrokCAM
+  oferece gravar o modo NC Code. A aba *Config. máquina* ganha uma página da MDX-40A.
+  Protocolo USB do projeto [RollingMill](https://github.com/TeaEngineering/rollingmill) (MIT),
+  em `brokcam/machine/mdx/_rollingmill/`. No Windows exige trocar o driver da Roland pelo
+  WinUSB com o Zadig (passo a passo em `docs/INSTALACAO.md`).
+- Máquina virtual **`SIMULADOR-MDX`** para testar a MDX-40A sem hardware.
+- *Salvar G-code* com o tipo **"NC Code para Roland MDX-40A / VPanel"**.
+
+### Alterado
+- Novas dependências: `pyusb` e `libusb-package` (biblioteca libusb-1.0, incluída no executável).
 
 ## [0.4.1] — 2026-12-09
 

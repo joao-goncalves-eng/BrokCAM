@@ -61,6 +61,7 @@ FIRMWARE_LABELS: dict[str, str] = {
     "mks_dlc32": "MKS DLC32 (Grbl_Esp32)",
     "fluidnc": "FluidNC",
     "grblhal": "grblHAL",
+    "roland_mdx40a": "Roland MDX-40A",
     "desconhecido": "Desconhecido",
 }
 

@@ -299,6 +299,18 @@ class HistoryLineEdit(QLineEdit):
 
 # =========================================================================== painel
 
+#: Explicação dos estados quando a máquina é a Roland MDX-40A (os nomes imitam os do GRBL).
+_MDX_STATE_HELP = {
+    "Idle": "Parada e pronta.",
+    "Run": "Executando o programa (ou o sensor Z0).",
+    "Jog": "Movendo (jog ou ir para posição).",
+    "Hold": "Pausada. Faça a troca de ferramenta ou o ajuste e clique em Retomar.",
+    "Alarm": "Erro da máquina. Resolva a causa e libere no painel da MDX-40A (ou desligue e ligue).",
+    "Door": "Tampa aberta: feche-a para mover a máquina.",
+    "Home": "Inicializando (referenciamento automático ao ligar). Aguarde.",
+}
+
+
 class MachinePanel(QWidget):
     programLine = Signal(int)            # linha (0-based) do editor confirmada pela máquina
     toolPosition = Signal(object)        # (x, y, z) de trabalho, ou None
@@ -394,7 +406,9 @@ class MachinePanel(QWidget):
         self.port.setAccessibleName("Porta serial")
         self.port.setToolTip("Porta serial da placa GRBL. 'SIMULADOR' usa uma máquina simulada para testes "
                              "('SIMULADOR-DLC32' imita uma MKS DLC32). Para conectar pelo WiFi "
-                             "(MKS DLC32/Grbl_Esp32) digite tcp://IP:23, ex.: tcp://192.168.4.1:23.")
+                             "(MKS DLC32/Grbl_Esp32) digite tcp://IP:23, ex.: tcp://192.168.4.1:23. A Roland MDX-40A "
+                             "aparece como 'USB:MDX-40A' ('SIMULADOR-MDX' simula uma) — o BrokCAM escolhe o "
+                             "controle certo pela porta.")
         self.refresh_btn = QToolButton()
         self.refresh_btn.setIcon(icon("refresh"))
         self.refresh_btn.setToolTip("Atualizar a lista de portas")
@@ -410,6 +424,7 @@ class MachinePanel(QWidget):
         self.connect_btn.setProperty("primary", True)
         self.connect_btn.setAccessibleName("Conectar ou desconectar da máquina")
         self.connect_btn.clicked.connect(self.toggle_connection)
+        self.port.currentTextChanged.connect(lambda _t: self._update_enabled())
         conn.addWidget(self.port, 1)
         conn.addWidget(self.refresh_btn)
         conn.addWidget(self.baud)
@@ -697,14 +712,17 @@ class MachinePanel(QWidget):
         lab = QLabel("Rápido")
         lab.setObjectName("Muted")
         ovr.addWidget(lab, 2, 0)
+        self._rapid_widgets: list[QWidget] = [lab]     # escondidos na MDX-40A (sem override de rápido)
         for c, pct in enumerate(("25", "50", "100")):
             b = QToolButton()
+            self._rapid_widgets.append(b)
             b.setText(f"{pct}%")
             b.setToolTip(f"Limitar movimentos rápidos a {pct}%")
             b.setAccessibleName(f"Override de rápido {pct} por cento")
             b.clicked.connect(lambda _=False, p=pct: backend.override(self.ctrl, "rapid", p))
             ovr.addWidget(b, 2, c + 1)
         self.ovr_labels["rapid"] = QLabel("100%")
+        self._rapid_widgets.append(self.ovr_labels["rapid"])
         ovr.addWidget(self.ovr_labels["rapid"], 2, 7)
         ovr.setColumnStretch(8, 1)
         lay.addLayout(ovr)
@@ -817,6 +835,16 @@ class MachinePanel(QWidget):
                                      for k, v in result.items()}
             self._fill_settings_table()
             self.console_append("sys", f"{len(result)} configurações lidas.")
+        elif name == "set_nc_mode":
+            if result:
+                self.banner.hide()
+                self.console_append("sys", "Modo NC Code ativado na MDX-40A.")
+            else:
+                self.banner.show_message("danger", "Modo NC Code não confirmado",
+                                         "A MDX-40A não confirmou a mudança. Mude pelo VPanel (Setup) ou "
+                                         "desligue e ligue a máquina e tente de novo.")
+        elif name == "probe_z" and isinstance(result, (int, float)) and self.is_mdx():
+            self.console_append("sys", f"Sensor Z0 concluído: Z0 do G54 em Z de máquina {float(result):.3f}.")
         elif name == "probe_z" and isinstance(result, (int, float)):
             self.console_append("sys", f"Sonda tocou em Z de máquina {float(result):.3f}. Z0 definido.")
         elif name == "set_work_zero":
@@ -849,8 +877,70 @@ class MachinePanel(QWidget):
             self.toolPosition.emit(None)
             self.streamingChanged.emit(False)
         self.console_append("sys", "Conectado." if ok else "Desconectado.")
+        self._apply_machine_kind()
         self.connectedChanged.emit(ok)
         self._update_enabled()
+        if ok and self.is_mdx():
+            QTimer.singleShot(0, self._check_mdx_mode)
+
+    # ------------------------------------------------------------------ tipo de máquina
+    def machine_kind(self) -> str:
+        """``"grbl"`` ou ``"mdx"`` (Roland MDX-40A) — a máquina conectada/selecionada."""
+        return str(getattr(self.ctrl, "kind", "grbl") or "grbl") if self.ctrl is not None else "grbl"
+
+    def is_mdx(self) -> bool:
+        return self.connected and self.machine_kind() == "mdx"
+
+    def _apply_machine_kind(self) -> None:
+        """Troca rótulos/dicas dos botões que funcionam diferente na Roland MDX-40A."""
+        mdx = self.is_mdx()
+        self.setAccessibleName("Painel da máquina Roland MDX-40A" if mdx else "Painel da máquina GRBL")
+        if mdx:
+            self.home_btn.setText("&Vista")
+            self.home_btn.setIcon(icon("home"))
+            self.home_btn.setToolTip("Levar a mesa para a frente (posição de visualização da Roland) para "
+                                     "colocar ou tirar a peça. A MDX-40A faz o homing sozinha ao ligar.")
+            self.unlock_btn.setToolTip("Na MDX-40A os erros são liberados no painel da própria máquina "
+                                       "(ou desligando e ligando). Clique para ver o erro atual.")
+            self.probe_btn.setText("Sensor Z0…")
+            self.probe_btn.setToolTip("Definir o Z0 com o sensor Z0 da Roland: coloque o sensor sobre a "
+                                      "peça, sob a ferramenta, e a máquina desce até tocar.")
+            for b, ax in zip(self.zero_axis_btns, "XYZ"):
+                b.setToolTip(f"Definir a posição atual como zero de trabalho em {ax} (grava a origem G54 "
+                             "na MDX-40A)")
+        else:
+            self.home_btn.setText("&Home")
+            self.home_btn.setToolTip("Executar o ciclo de homing ($H). Requer chaves de fim de curso.")
+            self.unlock_btn.setToolTip("Destravar após alarme ($X). Verifique a posição antes de mover!")
+            self.probe_btn.setText("Sonda Z…")
+            self.probe_btn.setToolTip("Medir a superfície com a sonda (G38.2) e definir Z0.")
+            for b, ax in zip(self.zero_axis_btns, "XYZ"):
+                b.setToolTip(f"Definir a posição atual como zero de trabalho em {ax} (G10 L20 {ax}0)")
+        for b in (self.home_btn, self.unlock_btn, self.probe_btn):
+            b.setAccessibleName(b.text().replace("&", ""))
+            b.setAccessibleDescription(b.toolTip())
+        # sem efeito na MDX: M6 já é removido na conversão; o curso usa os $130–$132 do GRBL
+        for w in (self.m6_pause, self.check_travel, *self._rapid_widgets):
+            w.setVisible(not mdx)
+
+    def _check_mdx_mode(self) -> None:
+        """A MDX-40A em modo RML-1 trava ao receber G-code: oferece gravar o modo NC Code."""
+        if not self.is_mdx() or bool(getattr(self.ctrl, "nc_ready", True)):
+            return
+        box = QMessageBox(QMessageBox.Icon.Question, "Roland MDX-40A em modo RML-1",
+                          "A MDX-40A está configurada para a linguagem RML-1 e travaria (só voltando ao "
+                          "desligar e ligar) ao receber o G-code do BrokCAM.\n\nGravar na máquina o modo "
+                          "“NC Code”? A configuração fica salva na MDX-40A; o VPanel continua funcionando "
+                          "com arquivos NC e pode voltar ao RML-1 pelo menu Setup.",
+                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
+        box.button(QMessageBox.StandardButton.Yes).setText("Gravar modo NC Code")
+        box.button(QMessageBox.StandardButton.No).setText("Agora não")
+        if box.exec() == QMessageBox.StandardButton.Yes:
+            self._call(("set_nc_mode",))
+        else:
+            self.banner.show_message("warning", "MDX-40A em modo RML-1",
+                                     "O envio de programas fica bloqueado até ativar o modo NC Code "
+                                     "(reconecte para ver a pergunta de novo).")
 
     def _update_enabled(self) -> None:
         has = self.ctrl is not None
@@ -863,9 +953,15 @@ class MachinePanel(QWidget):
         self.resume_btn.setEnabled(c and not busy and bool(self.program_lines))
         self.unlock_btn.setEnabled(c)
         self.reset_btn.setEnabled(c)
+        if self.is_mdx():
+            # não existem na MDX-40A: $$, console de comandos avulsos
+            for w in (self.cmd, self.send_cmd_btn, self.read_settings_btn, self.write_settings_btn):
+                w.setEnabled(False)
+            self.unlock_btn.setEnabled(c and not busy)
         self.connect_btn.setEnabled(has)
         self.port.setEnabled(has and not c)
-        self.baud.setEnabled(has and not c)
+        from brokcam.machine.mdx.link import is_mdx_port
+        self.baud.setEnabled(has and not c and not is_mdx_port(self.port.currentText()))
         self.refresh_btn.setEnabled(has and not c)
         self.start_btn.setEnabled(c and not busy and bool(self.program_lines))
         self.pause_btn.setEnabled(c and busy)
@@ -879,6 +975,8 @@ class MachinePanel(QWidget):
         title, text = backend.state_text(self.codes, state) if state else ("", "")
         if not text:
             text = title
+        if state and self.is_mdx():
+            text = _MDX_STATE_HELP.get(base, text)
         if not state:
             text = "Conecte-se à máquina para começar." if not self.connected else "Aguardando status…"
         self.state_help.setText(text)
@@ -936,6 +1034,13 @@ class MachinePanel(QWidget):
             self.console_append("err", text)
             log.error(text)
             return
+        if self.is_mdx():
+            if text.startswith("Pausa (M0)"):
+                self.banner.show_message("info", "Pausa programada", text)
+            elif "RML-1" in text:
+                self.banner.show_message("warning", "MDX-40A em modo RML-1", text)
+            self.console_append("sys", f"MDX-40A: {text}")
+            return
         self.console_append("sys", f"GRBL: {text}")
 
     def console_append(self, kind: str, text: str) -> None:
@@ -949,6 +1054,13 @@ class MachinePanel(QWidget):
         log.debug("console %s %s", kind, text)
 
     def _on_alarm(self, code: int, msg: str) -> None:
+        if self.is_mdx():
+            body = (msg or "Erro da máquina.") + (" Resolva a causa e libere o erro no painel da MDX-40A "
+                                                  "(ou desligue e ligue a máquina); depois confira o zero.")
+            self.banner.show_message("danger", "Erro da Roland MDX-40A", body)
+            self.console_append("err", f"Erro da MDX-40A — {msg}")
+            log.error("Erro da MDX-40A — %s", msg)
+            return
         title, text = backend.code_text(self.codes.ALARMS.get(code))
         title = title or msg or "Alarme"
         head = f"Alarme {code}: {title}" if code >= 0 else f"Alarme: {title}"
@@ -958,6 +1070,14 @@ class MachinePanel(QWidget):
         log.error("%s — %s", head, text or msg)
 
     def _on_error(self, code: int, msg: str, line_no: int) -> None:
+        if self.is_mdx():
+            where = f" (perto da linha {line_no})" if line_no > 0 and self.program_lines else ""
+            if line_no > 0 and self.program_lines:
+                self.programLine.emit(line_no - 1)
+            self.banner.show_message("danger", "A MDX-40A recusou o programa" + where, msg)
+            self.console_append("err", f"{msg}{where}")
+            log.warning("MDX-40A: %s%s", msg, where)
+            return
         title, text = backend.code_text(self.codes.ERRORS.get(code))
         title = title or msg or "Erro"
         head = f"Erro {code}: {title}" if code >= 0 else f"Erro: {title}"
@@ -1006,6 +1126,10 @@ class MachinePanel(QWidget):
             self._call(("send_line", "send"), text)
 
     def home(self) -> None:
+        if self.is_mdx():
+            self.console_append("sys", "Levando a mesa para a posição de visualização…")
+            self._call(("move_to_view_position",))
+            return
         self.console_append("sys", "Homing ($H)…")
         self._call(("home",))
 
@@ -1031,6 +1155,9 @@ class MachinePanel(QWidget):
         self._call(("jog",), dx * step, dy * step, dz * step, float(self.jog_feed.value()))
 
     def probe(self) -> None:
+        if self.is_mdx():
+            self._probe_mdx()
+            return
         dlg = QDialog(self)
         dlg.setWindowTitle("Sonda Z")
         lay = QVBoxLayout(dlg)
@@ -1063,6 +1190,22 @@ class MachinePanel(QWidget):
             pass
         self.console_append("sys", "Sonda Z iniciada…")
         self.bridge.run("probe_z", fn, **kwargs)
+
+    def _probe_mdx(self) -> None:
+        thick = getattr(self.ctrl, "z0_sensor_thickness", None)
+        t = f"{thick:.3f} mm".replace(".", ",") if thick else "configurada na máquina"
+        box = QMessageBox(QMessageBox.Icon.Question, "Sensor Z0 da Roland",
+                          "1. Desligue o spindle e feche a tampa.\n2. Coloque o sensor Z0 sobre a peça, "
+                          "logo abaixo da ponta da ferramenta, com o cabo ligado à máquina.\n3. Clique em "
+                          f"Iniciar: a ferramenta desce devagar até tocar o sensor e a MDX-40A grava o Z0 do "
+                          f"G54 descontando a espessura do sensor ({t}).\n\nDepois tire o sensor de baixo "
+                          "da ferramenta antes de enviar o programa.",
+                          QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel, self)
+        box.button(QMessageBox.StandardButton.Ok).setText("Iniciar")
+        if box.exec() != QMessageBox.StandardButton.Ok:
+            return
+        self.console_append("sys", "Sensor Z0 iniciado…")
+        self._call(("probe_z",))
 
     # ------------------------------------------------------------------ programa
     def load_program(self, text: str, name: str = "programa", estimate_s: float = 0.0) -> None:

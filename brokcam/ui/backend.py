@@ -378,6 +378,14 @@ def machine_available() -> bool:
 
 
 def create_controller() -> Any | None:
+    """Controlador da máquina: ``MachineHub`` (GRBL pela porta COM/WiFi ou Roland MDX-40A pelo
+    USB, escolhido pela porta ao conectar); ``GrblController`` se o hub não puder ser criado."""
+    hub = _import("brokcam.machine.hub")
+    if hub is not None and hasattr(hub, "MachineHub"):
+        try:
+            return hub.MachineHub()
+        except Exception:  # pragma: no cover
+            log.exception("Falha ao criar MachineHub; usando só o controlador GRBL")
     mod = _import("brokcam.machine.grbl")
     if mod is None or not hasattr(mod, "GrblController"):
         return None
@@ -410,6 +418,8 @@ def list_ports(controller: Any | None) -> list[str]:
             out.append(str(getattr(p, "device", p)))
     if SIMULATOR_PORT not in out:
         out.append(SIMULATOR_PORT)
+    if hasattr(controller, "controller_for") and "SIMULADOR-MDX" not in out:
+        out.append("SIMULADOR-MDX")
     return out
 
 

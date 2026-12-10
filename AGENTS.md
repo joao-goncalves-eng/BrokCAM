@@ -30,7 +30,7 @@ Máquina real do dono: **MKS DLC32 (Grbl_Esp32, firmware 1.1h)**, porta **COM19*
 - Testes de interface rodam sem tela: `QT_QPA_PLATFORM=offscreen`, `QT_QPA_FONTDIR=C:\Windows\Fonts`
   (sem isso o texto vira quadrados) e `BROKCAM_CONFIG_DIR=<pasta temporária>` (não suje as
   preferências reais em `%APPDATA%\BrokCAM`). Os arquivos `tests/test_ui*.py` já fazem isso.
-- Testar a máquina sem hardware: porta **`SIMULADOR`** (GRBL) ou **`SIMULADOR-DLC32`**
+- Testar a máquina sem hardware: porta **`SIMULADOR`** (GRBL), **`SIMULADOR-MDX`** (Roland MDX-40A, `machine/mdx/sim.py`) ou **`SIMULADOR-DLC32`**
   (`brokcam/machine/simulator.py`). O simulador tem buffer de 128 bytes, planejador, alarmes,
   homing, sonda (`probe_surface` = função z(x,y) para placa empenada) e fins de curso
   (`limit_pins="XYZ"` ou `limit_pins_fn(mpos) -> str`). `speed=math.inf` executa instantâneo.
@@ -47,7 +47,7 @@ Dependências só descem: `ui → machine/gcode/cam → parsers → core`. **Som
 | `parsers/` | `gerber.py`, `excellon.py`, `detect.py` | RS-274X/X2 e Excellon vetorizados (shapely 2); `load_file`, `guess_role` |
 | `cam/` | `isolation.py`, `ncc.py`, `cutout.py`, `drilling.py`, `panelize.py`, `optimize.py`, `operations.py`, `common.py`, `tools.py`, `library.py`, `edit.py` | Operações puras `func(layer, settings, progress=None, cancel=None) -> Job`; registro `OPERATIONS`; biblioteca de ferramentas; edição manual de caminhos |
 | `gcode/` | `grbl.py`, `preview.py`, `autolevel.py`, `importer.py` | Pós-processador GRBL (`GRBL_POST`, `generate_gcode/generate_program`), parser para preview/tempo, heightmap, importação de G-code → `Job` + `GeometryLayer` (`GCODE_IMPORT`) |
-| `machine/` | `grbl.py`, `transport.py`, `simulator.py`, `grbl_codes.py`, `firmware.py` | Controlador GRBL em Python puro (threads + callbacks), serial/TCP, simulador, textos de erro/alarme/`$$`, catálogo Grbl_Esp32/DLC32 |
+| `machine/` | `grbl.py`, `transport.py`, `simulator.py`, `grbl_codes.py`, `firmware.py`, `hub.py`, `mdx/` | Controlador GRBL em Python puro (threads + callbacks), serial/TCP, simulador, textos de erro/alarme/`$$`, catálogo Grbl_Esp32/DLC32; `MachineHub` escolhe GRBL ou Roland MDX-40A (`mdx/`) pela porta |
 | `ui/` | ver abaixo | PySide6 |
 
 UI (`brokcam/ui/`):
@@ -178,6 +178,21 @@ UI (`brokcam/ui/`):
 - **Homing:** `GrblController.home()` faz pré-teste (`homing_preflight`) e recusa se algum fim de
   curso aparece acionado em repouso. `limit_guard` para a máquina se uma chave antes solta for
   acionada durante Run/Jog (reforço; a proteção real é `$21` na placa).
+- **Roland MDX-40A** (`machine/mdx/`, `gcode/roland.py`): a UI recebe um `MachineHub`
+  (`backend.create_controller`) que repassa tudo ao controlador da porta conectada
+  (`USB:MDX-40A`/`SIMULADOR-MDX` → `MdxController`; o resto → `GrblController`); callbacks `on_*`
+  vão para os dois. `MdxController` imita a interface do GRBL (estados `Idle/Run/Jog/Hold/Alarm/
+  Door/Home`, `send_realtime` traduz os bytes de override/pausa/reset). Para saber a máquina na UI:
+  `ctrl.kind` (`"grbl"`/`"mdx"`) — `MachinePanel.is_mdx()`, `MachineToolsPanel._is_mdx()`,
+  `MachineConfigPanel._is_mdx()`. O programa GRBL é convertido no envio (`roland.convert`) e
+  dividido em segmentos nas pausas M0 (cada um `%`…`M02`, estado modal repetido); entre
+  segmentos o controlador espera a máquina parar e fica em `Hold` até `resume()`. Zero de trabalho
+  = slot 3 do RollingMill (G54). O protocolo USB vem do RollingMill (MIT) **copiado** em
+  `mdx/_rollingmill/` com alterações mínimas marcadas `BrokCAM:` (ver `VENDORED.md`); não reescreva
+  a lógica de hardware de lá. Gravar o modo NC Code na máquina (`set_nc_mode`) e o zero G54 só
+  com ação do usuário. Testes: `tests/test_roland_nc.py`, `test_machine_mdx.py`, `test_ui_mdx.py`.
+  No Windows a MDX precisa do driver WinUSB (Zadig); `pyusb` + `libusb-package` (DLL) no `.venv`
+  e no executável (`BrokCAM.spec`). **Nunca testado em hardware real pelo BrokCAM.**
 - **Serial:** abrir com DTR/RTS desligados (senão o ESP32 da DLC32 fica preso em reset); “Acesso
   negado” = porta usada por outro programa (o dono também usa o **Candle**).
 
@@ -203,6 +218,9 @@ conexão TCP, faixa de comandos e espaços de trabalho.
 
 Pendências / ideias (confirme prioridade com o dono):
 
+- **Roland MDX-40A:** validar no hardware do dono (Windows 10 + Zadig/WinUSB): conexão, DRO,
+  jog, zero G54, sensor Z0 (o slot G54 nunca foi capturado em hardware pelo RollingMill — só o
+  "User"), envio com pausa de troca de ferramenta e a velocidade de envio (um bloco por vez).
 - **Máquina do dono:** a placa está com `$5=0` e as chaves leem acionadas em repouso (`Pn:XYZ`) —
   o dono foi orientado a gravar `$5=1` pela aba *Fins de curso e homing*. Não grave por conta própria.
 - Nada foi validado em hardware real além de conexão/leitura (`$I`, `$$`, status). Heightmap,

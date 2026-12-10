@@ -1763,10 +1763,23 @@ class MainWindow(QMainWindow):
         if not text.strip():
             return
         safe = safe_gcode_filename(name or getattr(self, "gcode_name", "programa"))
-        path, _ = QFileDialog.getSaveFileName(self, "Salvar G-code", os.path.join(self.last_dir, safe + ".nc"),
-                                              "G-code (*.nc *.gcode *.ngc *.tap);;Todos os arquivos (*)")
+        roland_filter = "NC Code para Roland MDX-40A / VPanel (*.nc)"
+        path, chosen = QFileDialog.getSaveFileName(
+            self, "Salvar G-code", os.path.join(self.last_dir, safe + ".nc"),
+            f"G-code (*.nc *.gcode *.ngc *.tap);;{roland_filter};;Todos os arquivos (*)")
         if not path:
             return
+        if chosen == roland_filter:
+            # o mesmo programa traduzido para o NC Code da Roland (pausas M0 viram M00)
+            from brokcam.gcode.roland import to_roland_text
+            try:
+                text, prog = to_roland_text(text)
+            except ValueError as exc:
+                QMessageBox.warning(self, "Salvar para a Roland MDX-40A",
+                                    f"O programa não pode ser convertido para a MDX-40A:\n\n{exc}")
+                return
+            for w in prog.warnings:
+                log.info("Conversão Roland: %s", w)
         try:
             with open(path, "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(text if text.endswith("\n") else text + "\n")

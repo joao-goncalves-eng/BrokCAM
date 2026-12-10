@@ -435,6 +435,13 @@ class MachineToolsPanel(QWidget):
                                 self._probe_measure))
         row.addStretch(1)
         lay.addLayout(row)
+        self.probe_hint = QLabel("Roland MDX-40A: “Sondar e zerar Z” usa o sensor Z0 da Roland (coloque-o "
+                                 "sobre a peça, sob a ferramenta). Descida, avanço e espessura são os "
+                                 "configurados na máquina; os campos acima são ignorados.")
+        self.probe_hint.setObjectName("Muted")
+        self.probe_hint.setWordWrap(True)
+        self.probe_hint.setVisible(False)
+        lay.addWidget(self.probe_hint)
         self.probe_result = QLabel()
         self.probe_result.setAccessibleName("Resultado da sondagem")
         lay.addWidget(self.probe_result)
@@ -950,14 +957,27 @@ class MachineToolsPanel(QWidget):
             self._run(f"macro:{self.macros[row]['name']}", "run_lines", self.macros[row]["gcode"])
 
     # ------------------------------------------------------------------ eventos do bridge
+    def _is_mdx(self) -> bool:
+        return self.connected and getattr(self._ctrl(), "kind", "grbl") == "mdx"
+
     def _on_connection(self, ok: bool) -> None:
         self.connected = ok
         if not ok:
             self._probing = False
             self._pins = ""
+        mdx = self._is_mdx()
+        # Roland MDX-40A: sem G38.2 (heightmap), sem $$ (fins de curso) e sem console (macros)
+        for i, tip in ((2, "A MDX-40A não tem sonda G38.2: o mapa de altura não está disponível."),
+                       (3, "A MDX-40A se referencia sozinha ao ligar; não há fins de curso configuráveis."),
+                       (4, "A MDX-40A não aceita comandos avulsos: macros não estão disponíveis.")):
+            self.tabs.setTabEnabled(i, not mdx)
+            self.tabs.setTabToolTip(i, tip if mdx else "")
+        if mdx and not self.tabs.isTabEnabled(self.tabs.currentIndex()):
+            self.tabs.setCurrentIndex(0)
+        self.probe_hint.setVisible(mdx)
         self._update_enabled()
         self._update_pin_chips()
-        if ok:
+        if ok and not mdx:
             self._read_limits()
 
     def _on_streaming(self, on: bool) -> None:

@@ -4,7 +4,7 @@
 import re
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
 
 ROOT = Path(SPECPATH)
 VERSION = re.search(r'__version__\s*=\s*"([^"]+)"',
@@ -38,13 +38,17 @@ version_file.write_text(f"""VSVersionInfo(
 a = Analysis(
     [str(ROOT / "run.py")],
     pathex=[str(ROOT)],
+    binaries=collect_dynamic_libs("libusb_package"),   # libusb-1.0.dll (Roland MDX-40A)
     datas=[
         (str(ROOT / "brokcam" / "ui" / "icons"), "brokcam/ui/icons"),     # ícones da interface
         (str(ROOT / "brokcam" / "ui" / "assets"), "brokcam/ui/assets"),   # ícone do aplicativo
         (str(ROOT / "tests" / "data"), "tests/data"),                     # "Abrir exemplo"
+        (str(ROOT / "brokcam" / "machine" / "mdx" / "_rollingmill" / "LICENSE"),
+         "brokcam/machine/mdx/_rollingmill"),                              # licença MIT do RollingMill
     ],
     # o backend importa parsers/cam/gcode/machine dinamicamente (importlib): incluir todos
-    hiddenimports=collect_submodules("brokcam") + ["PySide6.QtSvg"],
+    # usb.backend.libusb1 + a DLL do libusb-package: Roland MDX-40A pelo USB
+    hiddenimports=collect_submodules("brokcam") + ["PySide6.QtSvg", "usb.backend.libusb1", "libusb_package"],
     excludes=["tkinter", "matplotlib", "pytest", "IPython", "PyQt5", "PyQt6", "PySide2", "scipy", "pandas"],
     noarchive=False,
 )

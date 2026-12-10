@@ -70,6 +70,10 @@ fluxo do FlatCAM com outra proposta:
 - **Assistente de configuração da máquina**: testa ao vivo fins de curso, direção dos eixos e
   homing, faz cópia de segurança do `$$` e diz onde está o erro.
 - Edição explicada de todas as configurações `$$` e das estendidas do **Grbl_Esp32 / MKS DLC32**.
+- **Roland MDX-40A** pelo USB (experimental): basta escolher a porta `USB:MDX-40A` — o BrokCAM
+  troca o controle sozinho, converte o programa para o NC Code da Roland, divide nas trocas de
+  ferramenta e usa o sensor Z0 da máquina. Precisa do driver WinUSB (Zadig) no lugar do driver
+  da Roland — veja [docs/INSTALACAO.md](docs/INSTALACAO.md#roland-mdx-40a-usb-driver-winusb).
 
 ## Capturas de tela
 
@@ -131,8 +135,8 @@ puras (`camada + parâmetros → Job`), o que permite testá-las sem tela.
 
 ```
 brokcam/ui/        PySide6: janela, canvas, painéis, temas, console GRBL
-brokcam/machine/   controlador GRBL (serial/TCP), códigos explicados, simulador
-brokcam/gcode/     pós-processador GRBL, interpretador para preview, autolevel
+brokcam/machine/   controlador GRBL (serial/TCP), Roland MDX-40A (USB), códigos explicados, simuladores
+brokcam/gcode/     pós-processador GRBL, conversão para NC Code da Roland, preview, autolevel
 brokcam/cam/       isolamento, NCC, recorte, furação, painelização, otimização
 brokcam/parsers/   Gerber RS-274X/X2, Excellon, detecção de papel
 brokcam/core/      modelo de dados (mm), parâmetros documentados (ParamSpec)

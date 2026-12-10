@@ -11,6 +11,10 @@ Pensada para a MKS DLC32 (Grbl_Esp32), mas funciona com qualquer GRBL 1.1:
   em JSON e comparação com o perfil de referência da DLC32;
 * **Rede (WiFi)** — modo, SSID, IP e como conectar por ``tcp://IP:23``.
 
+Com a **Roland MDX-40A** (USB) as abas do GRBL dão lugar a uma página própria
+(:meth:`MachineConfigPanel._build_mdx_page`): firmware, linguagem de comandos (RML-1/NC Code,
+com botão para gravar NC Code), espessura do sensor Z0 e a origem G54.
+
 Todos os comandos rodam numa thread auxiliar via :meth:`GrblBridge.run`; os resultados
 voltam por sinal (nomes ``cfg:*``). Nada é gravado durante o envio de um programa.
 """
@@ -397,6 +401,9 @@ class MachineConfigPanel(QWidget):
         self.tabs.addTab(self._build_settings_tab(), icon("settings"), "Configurações")
         self.tabs.addTab(self._build_network_tab(), icon("send"), "Rede (WiFi)")
         root.addWidget(self.tabs, 1)
+        self.mdx_page = self._build_mdx_page()
+        self.mdx_page.setVisible(False)
+        root.addWidget(self.mdx_page, 1)
 
         b = bridge
         b.connection.connect(self._on_connection)
@@ -838,8 +845,98 @@ class MachineConfigPanel(QWidget):
     def _ctrl(self) -> Any:
         return getattr(self.bridge, "ctrl", None)
 
+    # ------------------------------------------------------------------ Roland MDX-40A
+    def _is_mdx(self) -> bool:
+        return self.connected and getattr(self._ctrl(), "kind", "grbl") == "mdx"
+
+    def _build_mdx_page(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+        card, cl = _card("Roland MDX-40A", "machine")
+        g = QGridLayout()
+        g.setHorizontalSpacing(14)
+        g.setVerticalSpacing(6)
+        self.mdx_vals: dict[str, QLabel] = {}
+        rows = (("fw", "Firmware"), ("conn", "Conexão"), ("mode", "Linguagem de comandos"),
+                ("z0", "Espessura do sensor Z0"), ("g54", "Origem G54 (coord. de máquina)"))
+        for r, (key, title) in enumerate(rows):
+            lab = QLabel(title)
+            val = _value_label(mono=key == "g54")
+            val.setAccessibleName(title)
+            lab.setBuddy(val)
+            g.addWidget(lab, r, 0)
+            g.addWidget(val, r, 1)
+            self.mdx_vals[key] = val
+        g.setColumnStretch(1, 1)
+        cl.addLayout(g)
+        row = QHBoxLayout()
+        self.mdx_nc_btn = QPushButton("Gravar modo NC Code…")
+        self.mdx_nc_btn.setIcon(icon("settings"))
+        self.mdx_nc_btn.setToolTip("Grava na MDX-40A a linguagem “NC Code” (necessária para receber o "
+                                   "G-code do BrokCAM). Fica salva na máquina; o VPanel pode voltar ao "
+                                   "RML-1 pelo menu Setup.")
+        self.mdx_nc_btn.setAccessibleName("Gravar modo NC Code na MDX-40A")
+        self.mdx_nc_btn.clicked.connect(self._mdx_set_nc)
+        row.addWidget(self.mdx_nc_btn)
+        row.addStretch(1)
+        cl.addLayout(row)
+        lay.addWidget(card)
+        info, il = _card("Como a MDX-40A funciona no BrokCAM", "help")
+        txt = _muted(
+            "• O G-code do BrokCAM é convertido para o NC Code da Roland no envio (códigos com dois "
+            "dígitos, ponto decimal, % no início e M02 no fim). As pausas de troca de ferramenta "
+            "dividem o programa em partes: a máquina termina uma parte e espera você clicar em "
+            "Retomar.\n"
+            "• O zero de trabalho é a origem G54 da máquina (botões X0/Y0/Z0, Zero XY e o sensor Z0).\n"
+            "• Não existem na MDX: configurações $$, homing pelo USB (ela se referencia ao ligar), "
+            "console de comandos, mapa de altura e macros.\n"
+            "• Para voltar a usar o VPanel, reinstale o driver da Roland (o BrokCAM usa o driver WinUSB, "
+            "instalado com o Zadig — veja docs/INSTALACAO.md).")
+        txt.setWordWrap(True)
+        il.addWidget(txt)
+        lay.addWidget(info)
+        lay.addStretch(1)
+        return page
+
+    def _render_mdx(self) -> None:
+        ctrl = self._ctrl()
+        if ctrl is None:
+            return
+        v = self.mdx_vals
+        f = getattr(ctrl, "firmware", None)
+        v["fw"].setText(getattr(f, "version", "") or "—")
+        kind = getattr(ctrl, "connection_kind", "")
+        port = getattr(ctrl, "port", "")
+        v["conn"].setText({"usb": f"USB ({port})", "simulador": f"Simulador ({port})"}.get(kind, port or "—"))
+        nc = bool(getattr(ctrl, "nc_ready", False))
+        label = str(getattr(ctrl, "command_set_label", "—"))
+        v["mode"].setText(label + ("" if nc else " — o envio de programas fica bloqueado"))
+        th = getattr(ctrl, "z0_sensor_thickness", None)
+        v["z0"].setText(f"{th:.3f} mm".replace(".", ",") if th else "—")
+        try:
+            o = ctrl.work_offset()
+            v["g54"].setText("  ".join(f"{a} {c:.3f}".replace(".", ",") for a, c in zip("XYZ", o)))
+        except Exception:  # noqa: BLE001
+            v["g54"].setText("—")
+        self.mdx_nc_btn.setEnabled(self.connected and not self.streaming and not nc)
+
+    def _mdx_set_nc(self) -> None:
+        if QMessageBox.question(self, "Gravar modo NC Code",
+                                "Gravar na Roland MDX-40A a linguagem “NC Code”? A configuração fica "
+                                "salva na máquina (o VPanel pode voltar ao RML-1 pelo menu Setup).") \
+                != QMessageBox.StandardButton.Yes:
+            return
+        ctrl = self._ctrl()
+        if ctrl is not None and hasattr(ctrl, "set_nc_mode"):
+            self.bridge.run("cfg:mdx_nc", ctrl.set_nc_mode)
+
     def _on_connection(self, ok: bool) -> None:
         self.connected = bool(ok)
+        mdx = self._is_mdx()
+        self.tabs.setVisible(not mdx)
+        self.mdx_page.setVisible(mdx)
         if not ok:
             self._set_streaming(False)
             self.chip.set_state("")
@@ -906,7 +1003,7 @@ class MachineConfigPanel(QWidget):
         else:
             kind = getattr(ctrl, "connection_kind", "") or ""
             port = getattr(ctrl, "port", "") or ""
-            conn = {"wifi": f"WiFi ({port})", "serial": f"USB/serial ({port})",
+            conn = {"wifi": f"WiFi ({port})", "serial": f"USB/serial ({port})", "usb": f"USB ({port})",
                     "simulador": f"Simulador ({port})"}.get(kind, port or "conectado")
             self.fw_title.setText(self.fw.label if self.fw.kind != "desconhecido" else "Firmware não identificado")
             ver = " · ".join(x for x in (f"versão {self.fw.version}" if self.fw.version else "",
@@ -978,6 +1075,12 @@ class MachineConfigPanel(QWidget):
         ctrl = self._ctrl()
         if ctrl is None or not self.connected or self.streaming or self.busy:
             return
+        if self._is_mdx():
+            self.fw = getattr(ctrl, "firmware", self.fw)
+            self.firmwareDetected.emit(self.fw)
+            self._update_header()
+            self._render_mdx()
+            return
         self.busy = True
         self._update_buttons()
 
@@ -1017,6 +1120,11 @@ class MachineConfigPanel(QWidget):
             self._after_write(result or {})
         elif name == "cfg:scan":
             self._show_networks(result or [])
+        elif name == "cfg:mdx_nc":
+            self._render_mdx()
+            if not result:
+                QMessageBox.warning(self, "Modo NC Code", "A MDX-40A não confirmou a mudança. Tente pelo "
+                                    "VPanel (Setup) ou desligue e ligue a máquina.")
         elif name == "cfg:restart":
             QMessageBox.information(self, "Reiniciar placa",
                                     "Comando de reinício enviado. Se estiver conectado pelo WiFi, a "

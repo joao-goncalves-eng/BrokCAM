@@ -224,6 +224,8 @@ class GrblController:
         echo_stream: repassa cada linha enviada/``ok`` do programa para ``on_line``.
     """
 
+    kind = "grbl"      # ver brokcam.machine.hub.MachineHub
+
     def __init__(self, status_interval: float = 0.2, rx_buffer_size: int = 128,
                  strip_comments: bool = True, stop_on_error: bool = True,
                  echo_status: bool = False, echo_stream: bool = True) -> None:

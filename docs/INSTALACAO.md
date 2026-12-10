@@ -113,7 +113,7 @@ modificar o programa, e para sistemas sem pacote pronto (macOS, Linux antigo).
 |---|---|---|
 | **Python** | **3.11** (recomendado) | A suíte de testes também passa no 3.13. Precisa ser 64 bits. |
 | Git | qualquer | Opcional — dá para baixar o código como `.zip`. |
-| Bibliotecas Python | ver `requirements.txt` | PySide6 ≥ 6.6, shapely ≥ 2.0, numpy ≥ 1.26, pyserial ≥ 3.5, pytest |
+| Bibliotecas Python | ver `requirements.txt` | PySide6 ≥ 6.6, shapely ≥ 2.0, numpy ≥ 1.26, pyserial ≥ 3.5, pyusb ≥ 1.2 e libusb-package (Roland MDX-40A), pytest |
 
 As dependências são instaladas num **ambiente virtual** (`.venv`) dentro da pasta do projeto: não
 mexem no Python do sistema e podem ser apagadas a qualquer momento junto com a pasta `.venv`.
@@ -322,6 +322,7 @@ Para publicar uma versão (o GitHub gera e testa todos os pacotes sozinho), veja
 3. Para testar a parte da máquina **sem hardware**, vá ao espaço **Máquina**, escolha a porta
    **`SIMULADOR`** (ou **`SIMULADOR-DLC32`**, que imita uma MKS DLC32) e clique em *Conectar*.
    O simulador responde como um GRBL 1.1 real: jog, homing, alarmes, sonda e envio de programa.
+   A porta **`SIMULADOR-MDX`** simula uma Roland MDX-40A (seção 7).
 
 ---
 
@@ -362,6 +363,57 @@ exemplo `tcp://192.168.4.1:23`.
 > ⚠️ Envio de programa, sonda e heightmap foram validados no simulador. Faça o primeiro corte
 > numa sobra de placa, com a mão perto do botão de emergência.
 
+### Roland MDX-40A (USB, driver WinUSB)
+
+A MDX-40A **não é uma porta COM**: o driver da Roland faz o Windows tratá-la como uma
+impressora, que só o VPanel sabe usar. O BrokCAM fala com ela diretamente pelo USB (protocolo do
+projeto [RollingMill](https://github.com/TeaEngineering/rollingmill), MIT), e para isso o
+Windows precisa usar o driver genérico **WinUSB** para a máquina:
+
+1. Feche o VPanel. Ligue a MDX-40A e conecte o cabo USB.
+2. Baixe o **Zadig** em <https://zadig.akeo.ie> (programa único, não instala nada) e abra-o.
+3. Menu *Options* → marque **List All Devices**.
+4. Na lista, escolha a MDX-40A — confira que o *USB ID* mostrado é **`0B75` `03DB`**. (Se
+   aparecer mais de uma interface, escolha a *Interface 0*.)
+5. À direita da seta verde, selecione **WinUSB** e clique em **Replace Driver**. Aguarde
+   (pode levar um ou dois minutos).
+6. No BrokCAM, espaço **Máquina**: clique em ↻ para atualizar as portas, escolha
+   **`USB:MDX-40A`** e clique em *Conectar*. O baud é ignorado.
+
+**Para voltar ao VPanel:** no *Gerenciador de Dispositivos*, clique com o botão direito na
+MDX-40A → *Desinstalar dispositivo* (marque *Excluir o software do driver*, se aparecer), depois
+reinstale o driver da Roland (instalador do driver da MDX-40A no site da Roland DG / DGSHAPE) ou
+reconecte a máquina. As duas coisas não funcionam ao mesmo tempo: enquanto o WinUSB estiver
+instalado o VPanel diz que a máquina não foi encontrada.
+
+No **Linux** não há driver para trocar: só a permissão do USB. Crie
+`/etc/udev/rules.d/60-roland-mdx.rules` com
+`SUBSYSTEM=="usb", ATTRS{idVendor}=="0b75", ATTRS{idProduct}=="03db", MODE="0666"` e reconecte
+o cabo.
+
+O que muda no BrokCAM com a MDX-40A conectada:
+
+- O programa continua sendo gerado em G-code GRBL e é **convertido no envio** para o "NC Code"
+  da Roland (`%` no início, `M02` no fim, códigos com dois dígitos, sempre ponto decimal,
+  `G04` em milissegundos, RPM de 4500 a 15000). Comandos que não existem na MDX (`$`, `G38.2`,
+  `M4`…) impedem o envio com o número da linha.
+- Na primeira conexão, se a máquina estiver no modo **RML-1**, o BrokCAM pergunta se pode
+  gravar o modo **NC Code** (sem ele a MDX trava ao receber G-code).
+- O zero de trabalho é a origem **G54** da máquina (X0/Y0/Z0, Zero XY, Zero XYZ e o botão
+  **Sensor Z0**, que usa o sensor da Roland).
+- As **trocas de ferramenta** dividem o programa em partes: a máquina termina uma parte, o
+  BrokCAM mostra a pausa e só envia a próxima quando você clica em *Retomar*.
+- O botão **Home** vira **Vista** (leva a mesa para a frente). Não existem na MDX: `$$`, console
+  de comandos, homing pelo USB, heightmap e macros.
+- *Salvar G-code* tem o tipo **"NC Code para Roland MDX-40A / VPanel"**, para gerar um arquivo
+  que o VPanel também aceita.
+
+> ⚠️ O suporte à MDX-40A foi testado com o simulador `SIMULADOR-MDX` e se apoia num protocolo
+> obtido por engenharia reversa (não autorizado pela Roland), testado pelos autores do RollingMill
+> numa MDX-40A real. Faça o primeiro teste **sem fresa** (ou com a fresa bem acima da peça) e com
+> a mão no botão de parada da máquina. A pausa no meio de um corte pode fazer a MDX acender a
+> luz VIEW (ela fica sem blocos); prefira *Parar*.
+
 ---
 
 ## 8. Onde ficam configurações e logs
@@ -398,6 +450,9 @@ do nome antigo do programa (TraceCAM) são migradas automaticamente na primeira 
 | Linux: `Permission denied: '/dev/ttyUSB0'` | Usuário fora do grupo `dialout` | `sudo usermod -aG dialout $USER` e entre de novo na sessão |
 | Porta da máquina não aparece na lista | Driver ausente ou cabo só de energia | Instale o driver (seção 7), troque o cabo USB, confira no Gerenciador de Dispositivos |
 | *"Acesso negado"* ao conectar | Outro programa está usando a porta (Candle, IDE do Arduino, outra janela do BrokCAM) | Feche o outro programa e conecte de novo |
+| MDX-40A: *"o Windows está usando o driver da Roland"* | O driver da impressora Roland ainda está instalado | Troque pelo WinUSB com o Zadig (seção 7, Roland MDX-40A) |
+| MDX-40A: `USB:MDX-40A` não aparece na lista | Máquina desligada, cabo, ou faltam `pyusb`/`libusb-package` (rodando pelo código) | Ligue a máquina, clique em ↻; pelo código: `.venv\Scripts\python.exe -m pip install -r requirements.txt` |
+| MDX-40A acende a luz VIEW e para | Programa sem fim (`M02`) ou envio pausado no meio de um corte | Segure o botão VIEW da máquina para liberar; envie o programa de novo |
 | Canvas preto, piscando ou programa fecha ao abrir arquivo | Driver de vídeo com OpenGL problemático (máquina virtual, Área de Trabalho Remota, driver antigo) | *Preferências* → desmarque **Aceleração OpenGL no canvas** |
 | Texto aparece como quadradinhos (modo sem tela) | Qt sem acesso às fontes | Windows: `$env:QT_QPA_FONTDIR="C:\Windows\Fonts"`; Linux: instale `fonts-dejavu-core` |
 | Erro inesperado durante o uso | Bug | O BrokCAM mostra os detalhes e continua; salve o projeto e abra uma [Issue](https://github.com/joao-goncalves-eng/BrokCAM/issues) com o `brokcam.log` |
