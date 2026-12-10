@@ -72,8 +72,8 @@ fluxo do FlatCAM com outra proposta:
 - Edição explicada de todas as configurações `$$` e das estendidas do **Grbl_Esp32 / MKS DLC32**.
 - **Roland MDX-40A** pelo USB (experimental): basta escolher a porta `USB:MDX-40A` — o BrokCAM
   troca o controle sozinho, converte o programa para o NC Code da Roland, divide nas trocas de
-  ferramenta e usa o sensor Z0 da máquina. Precisa do driver WinUSB (Zadig) no lugar do driver
-  da Roland — veja [docs/INSTALACAO.md](docs/INSTALACAO.md#roland-mdx-40a-usb-driver-winusb).
+  ferramenta e usa o sensor Z0 da máquina. O driver WinUSB (que já vem no Windows) é instalado
+  pelo próprio BrokCAM — veja [docs/INSTALACAO.md](docs/INSTALACAO.md#roland-mdx-40a-usb-driver-winusb).
 
 ## Capturas de tela
 

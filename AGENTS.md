@@ -178,6 +178,19 @@ UI (`brokcam/ui/`):
 - **Homing:** `GrblController.home()` faz pré-teste (`homing_preflight`) e recusa se algum fim de
   curso aparece acionado em repouso. `limit_guard` para a máquina se uma chave antes solta for
   acionada durante Run/Jog (reforço; a proteção real é `$21` na placa).
+- **Frame / contorno** (`gcode/frame.py`, `MachinePanel.run_frame`): o programa do contorno é G-code GRBL
+  comum enviado pelo mesmo `stream_program` (na MDX é convertido como qualquer programa), com
+  `MachinePanel._frame_active` para não mexer no editor/linha de retomada. Retângulo = `cut_bounds` (só
+  G1/G2/G3, como o heightmap) ou `get_board_bounds` (preenchido pela janela). Na MDX sem spindle os lados
+  são G0 (G1 com spindle desligado é erro na Roland).
+- **Parar** (`MachinePanel.stop_program`): feed hold imediato → pergunta → *Continuar* (`~`) ou parada segura
+  (`safe_stop`). `confirm_stop=False` ou `stop_program(confirm=False)` para direto. Os testes que fazem
+  monkeypatch de `QMessageBox.exec → Yes` continuam valendo (Yes = parar).
+- **Pausa da MDX-40A:** padrão = para de mandar blocos (termina o bloco atual; o envio é um bloco por vez).
+  `MdxController.instant_pause=True` (caixa *Pausa instantânea (experimental)*) manda `PAUSE_WVALUE`
+  0x03f0 / `RESUME_WVALUE` 0x03f1 — códigos NÃO confirmados em hardware (tabela "Uncertain" do
+  RollingMill); a origem G54 é lida antes/depois e, se mudar, `stop()` + opção desligada. Confirmar com
+  captura USB do VPanel (USBPcap/Wireshark) antes de tornar padrão.
 - **Roland MDX-40A** (`machine/mdx/`, `gcode/roland.py`): a UI recebe um `MachineHub`
   (`backend.create_controller`) que repassa tudo ao controlador da porta conectada
   (`USB:MDX-40A`/`SIMULADOR-MDX` → `MdxController`; o resto → `GrblController`); callbacks `on_*`
@@ -191,8 +204,14 @@ UI (`brokcam/ui/`):
   `mdx/_rollingmill/` com alterações mínimas marcadas `BrokCAM:` (ver `VENDORED.md`); não reescreva
   a lógica de hardware de lá. Gravar o modo NC Code na máquina (`set_nc_mode`) e o zero G54 só
   com ação do usuário. Testes: `tests/test_roland_nc.py`, `test_machine_mdx.py`, `test_ui_mdx.py`.
-  No Windows a MDX precisa do driver WinUSB (Zadig); `pyusb` + `libusb-package` (DLL) no `.venv`
-  e no executável (`BrokCAM.spec`). **Nunca testado em hardware real pelo BrokCAM.**
+  No Windows a MDX precisa do driver WinUSB: `tools/instalar_driver_mdx.ps1` (`InstalarDriverMDX.bat`,
+  tarefa `mdxdriver` do `.iss`, botão *Instalar driver* via `link.needs_driver`/`run_driver_installer`)
+  gera INF com `Include=winusb.inf`, assina o `.cat` com certificado local (chave apagada), `pnputil` +
+  `UpdateDriverForPlugAndPlayDevices`; `-Remover` desfaz. O `.ps1` precisa ficar em UTF-8 **com BOM**
+  (PowerShell 5.1) e use `@(...)` ao contar dispositivos. `pyusb` + `libusb-package` (DLL) no `.venv`
+  e no executável (`BrokCAM.spec`). **Hardware real (dono, Windows 10, 10/12/2026):** driver instalado
+  pelo script, conexão/estado/G54 (slot 3 = X80,84 Y66,1 Z−69,75)/modo NC/sensor 15 mm OK; firmware
+  `V170;B210`; jog, zero, sensor Z0 e envio ainda não testados.
 - **Serial:** abrir com DTR/RTS desligados (senão o ESP32 da DLC32 fica preso em reset); “Acesso
   negado” = porta usada por outro programa (o dono também usa o **Candle**).
 
@@ -218,7 +237,7 @@ conexão TCP, faixa de comandos e espaços de trabalho.
 
 Pendências / ideias (confirme prioridade com o dono):
 
-- **Roland MDX-40A:** validar no hardware do dono (Windows 10 + Zadig/WinUSB): conexão, DRO,
+- **Roland MDX-40A:** validar no hardware do dono (driver e conexão já OK): DRO ao vivo,
   jog, zero G54, sensor Z0 (o slot G54 nunca foi capturado em hardware pelo RollingMill — só o
   "User"), envio com pausa de troca de ferramenta e a velocidade de envio (um bloco por vez).
 - **Máquina do dono:** a placa está com `$5=0` e as chaves leem acionadas em repouso (`Pn:XYZ`) —

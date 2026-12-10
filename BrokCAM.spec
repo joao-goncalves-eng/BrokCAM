@@ -45,6 +45,7 @@ a = Analysis(
         (str(ROOT / "tests" / "data"), "tests/data"),                     # "Abrir exemplo"
         (str(ROOT / "brokcam" / "machine" / "mdx" / "_rollingmill" / "LICENSE"),
          "brokcam/machine/mdx/_rollingmill"),                              # licença MIT do RollingMill
+        (str(ROOT / "tools" / "instalar_driver_mdx.ps1"), "tools"),        # driver WinUSB da MDX-40A
     ],
     # o backend importa parsers/cam/gcode/machine dinamicamente (importlib): incluir todos
     # usb.backend.libusb1 + a DLL do libusb-package: Roland MDX-40A pelo USB

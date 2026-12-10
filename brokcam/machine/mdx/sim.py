@@ -58,6 +58,8 @@ class SimMdxLink:
         self.spindle_rpm = 0
         self.spindle_pct = 100
         self.feed_pct = 100
+        self.nc_paused = False            # pausa do NC (0x03f0/0x03f1, experimental)
+        self._paused_left = 0.0
         self.nc_counter = 0
         self.nc_log: list[str] = []
         self.bracket_open = False
@@ -93,6 +95,18 @@ class SimMdxLink:
                 self._move_to([x / 1000, y / 1000, z / 1000, a / 1000], speed)
             elif wValue == 0x03f3:                        # parar movimento
                 self._moving_until = 0.0
+                self.nc_paused = False
+                self._paused_left = 0.0
+            elif wValue == 0x03f0:                        # pausa do NC no meio do bloco
+                if not self.nc_paused:
+                    self.nc_paused = True
+                    self._paused_left = max(0.0, self._moving_until - time.monotonic())
+                    self._moving_until = 0.0
+            elif wValue == 0x03f1:                        # retomada do NC
+                if self.nc_paused:
+                    self.nc_paused = False
+                    self._moving_until = time.monotonic() + self._paused_left
+                    self._paused_left = 0.0
             elif wValue == 0x3006:
                 self.spindle_rpm = struct.unpack(">I", data)[0]
             elif wValue == 0x3008:
@@ -111,7 +125,7 @@ class SimMdxLink:
                 o = self.origins.setdefault(slot, [0.0, 0.0, 0.0, 0.0])
                 o[2] = plate_top
                 self._moving_until = max(self._moving_until, time.monotonic() + 0.3)
-            elif not data and wValue not in (0x03f2, 0x3009, 0x2425, 0x0500):
+            elif not data and wValue not in (0x03f0, 0x03f1, 0x03f2, 0x3009, 0x2425, 0x0500):
                 self._response = self._pattern_b(wValue)     # leitura "Pattern B"
 
     def vend_get(self, wValue: int, length: int) -> bytes:

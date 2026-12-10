@@ -127,6 +127,7 @@ Estrutura relevante da pasta raiz:
 | `requirements-build.txt` | Dependência extra para gerar o executável (PyInstaller) |
 | `BrokCAM.bat` / `BrokCAM.sh` | Abrem o programa usando o `.venv` (Windows / Linux e macOS) |
 | `CriarAtalho.bat` | Cria atalhos com ícone na Área de Trabalho e no Menu Iniciar (Windows) |
+| `InstalarDriverMDX.bat` | Instala (ou, com `remover`, desinstala) o driver WinUSB da Roland MDX-40A |
 | `tools/instalar_linux.sh` | Cria o atalho no menu de aplicativos (Linux) |
 | `GerarExecutavel.bat` | Gera o executável, o `.zip` portátil e o instalador (Windows) |
 | `BrokCAM.spec`, `installer/BrokCAM.iss` | Receitas do PyInstaller e do Inno Setup |
@@ -365,26 +366,35 @@ exemplo `tcp://192.168.4.1:23`.
 
 ### Roland MDX-40A (USB, driver WinUSB)
 
-A MDX-40A **não é uma porta COM**: o driver da Roland faz o Windows tratá-la como uma
-impressora, que só o VPanel sabe usar. O BrokCAM fala com ela diretamente pelo USB (protocolo do
-projeto [RollingMill](https://github.com/TeaEngineering/rollingmill), MIT), e para isso o
-Windows precisa usar o driver genérico **WinUSB** para a máquina:
+A MDX-40A **não é uma porta COM**: o Windows a reconhece como **impressora USB** (driver
+`usbprint`, que já vem no Windows — não é preciso baixar nada da Roland), e só o VPanel sabe usá-la
+assim. O BrokCAM fala com ela diretamente pelo USB (protocolo do projeto
+[RollingMill](https://github.com/TeaEngineering/rollingmill), MIT), e para isso a máquina precisa
+do driver **WinUSB** — que também já vem no Windows 10/11. O BrokCAM troca o driver sozinho:
 
 1. Feche o VPanel. Ligue a MDX-40A e conecte o cabo USB.
-2. Baixe o **Zadig** em <https://zadig.akeo.ie> (programa único, não instala nada) e abra-o.
-3. Menu *Options* → marque **List All Devices**.
-4. Na lista, escolha a MDX-40A — confira que o *USB ID* mostrado é **`0B75` `03DB`**. (Se
-   aparecer mais de uma interface, escolha a *Interface 0*.)
-5. À direita da seta verde, selecione **WinUSB** e clique em **Replace Driver**. Aguarde
-   (pode levar um ou dois minutos).
-6. No BrokCAM, espaço **Máquina**: clique em ↻ para atualizar as portas, escolha
+2. Instale o driver de um destes jeitos (todos pedem permissão de administrador):
+   - **Instalador do BrokCAM:** marque *Instalar o driver USB da Roland MDX-40A* na tela de
+     tarefas adicionais;
+   - **Pelo próprio BrokCAM:** tente conectar em `USB:MDX-40A`; sem o driver, aparece o botão
+     **Instalar driver**;
+   - **Pelo código-fonte:** dê dois cliques em `InstalarDriverMDX.bat`, na pasta do BrokCAM.
+3. No BrokCAM, espaço **Máquina**: clique em ↻ para atualizar as portas, escolha
    **`USB:MDX-40A`** e clique em *Conectar*. O baud é ignorado.
 
-**Para voltar ao VPanel:** no *Gerenciador de Dispositivos*, clique com o botão direito na
-MDX-40A → *Desinstalar dispositivo* (marque *Excluir o software do driver*, se aparecer), depois
-reinstale o driver da Roland (instalador do driver da MDX-40A no site da Roland DG / DGSHAPE) ou
-reconecte a máquina. As duas coisas não funcionam ao mesmo tempo: enquanto o WinUSB estiver
-instalado o VPanel diz que a máquina não foi encontrada.
+Como funciona (`tools/instalar_driver_mdx.ps1`, a mesma técnica do Zadig/libwdi): o script gera um
+pacote de driver mínimo que só aponta para o `winusb.inf` do Windows, assina o catálogo com um
+certificado criado **no próprio PC** — cuja chave privada é apagada logo em seguida, então ele não
+serve para assinar mais nada —, instala o pacote (`pnputil`) e liga a MDX-40A a ele. O log fica
+em `%TEMP%\brokcam-driver-mdx.log`.
+
+**Para voltar ao VPanel:** rode `InstalarDriverMDX.bat remover` (ou desinstale o BrokCAM, se o
+driver foi instalado pelo instalador). O script apaga o pacote e o certificado e a máquina volta
+ao driver de impressora do Windows. As duas coisas não funcionam ao mesmo tempo: enquanto o WinUSB
+estiver em uso o VPanel diz que a máquina não foi encontrada.
+
+**Alternativa — Zadig:** baixe em <https://zadig.akeo.ie>, marque *Options › List All Devices*,
+escolha a MDX-40A (USB ID **`0B75` `03DB`**), selecione **WinUSB** e clique em **Replace Driver**.
 
 No **Linux** não há driver para trocar: só a permissão do USB. Crie
 `/etc/udev/rules.d/60-roland-mdx.rules` com
@@ -450,7 +460,7 @@ do nome antigo do programa (TraceCAM) são migradas automaticamente na primeira 
 | Linux: `Permission denied: '/dev/ttyUSB0'` | Usuário fora do grupo `dialout` | `sudo usermod -aG dialout $USER` e entre de novo na sessão |
 | Porta da máquina não aparece na lista | Driver ausente ou cabo só de energia | Instale o driver (seção 7), troque o cabo USB, confira no Gerenciador de Dispositivos |
 | *"Acesso negado"* ao conectar | Outro programa está usando a porta (Candle, IDE do Arduino, outra janela do BrokCAM) | Feche o outro programa e conecte de novo |
-| MDX-40A: *"o Windows está usando o driver da Roland"* | O driver da impressora Roland ainda está instalado | Troque pelo WinUSB com o Zadig (seção 7, Roland MDX-40A) |
+| MDX-40A: *"falta o driver WinUSB"* / *"Operation not supported"* | O Windows usa a máquina como impressora (`usbprint`) | Botão **Instalar driver** ou `InstalarDriverMDX.bat` (seção 7, Roland MDX-40A) |
 | MDX-40A: `USB:MDX-40A` não aparece na lista | Máquina desligada, cabo, ou faltam `pyusb`/`libusb-package` (rodando pelo código) | Ligue a máquina, clique em ↻; pelo código: `.venv\Scripts\python.exe -m pip install -r requirements.txt` |
 | MDX-40A acende a luz VIEW e para | Programa sem fim (`M02`) ou envio pausado no meio de um corte | Segure o botão VIEW da máquina para liberar; envie o programa de novo |
 | Canvas preto, piscando ou programa fecha ao abrir arquivo | Driver de vídeo com OpenGL problemático (máquina virtual, Área de Trabalho Remota, driver antigo) | *Preferências* → desmarque **Aceleração OpenGL no canvas** |

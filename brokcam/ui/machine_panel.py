@@ -16,9 +16,10 @@ import html
 import inspect
 import logging
 import re
+import sys
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeyEvent, QTextCursor
@@ -30,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from brokcam.core.params import ParamGroup, ParamSpec
+from brokcam.gcode.frame import FRAME_GROUP, cut_bounds, frame_program, frame_summary
 
 from . import backend, theme, units
 from .icons import icon, pixmap
@@ -346,6 +348,12 @@ class MachinePanel(QWidget):
         self._last_progress = (0, 0, 0)
         self._resume_line = 0               # linha onde o último envio parou (para retomar)
         self.split = split
+        #: contorno da placa do projeto (xmin, ymin, xmax, ymax) — a janela principal preenche
+        self.get_board_bounds: Callable[[], tuple[float, float, float, float] | None] | None = None
+        self._frame_active = False          # o envio atual é o contorno (Frame), não o programa
+        self._frame_values: dict[str, Any] = FRAME_GROUP.defaults()
+        #: Parar pausa na hora e pergunta (como o VPanel); "Continuar" retoma sem erro
+        self.confirm_stop = True
 
         if split:
             root_v = QVBoxLayout(self)
@@ -524,13 +532,18 @@ class MachinePanel(QWidget):
         self.zero_xyz_btn = act("zero", "Zero XYZ", "Definir X, Y e Z atuais como zero de trabalho.", lambda: self.set_zero("XYZ"))
         self.goto_btn = act("goto-zero", "Ir para zero", "Mover rapidamente para X0 Y0 de trabalho (Z sobe primeiro).", self.goto_zero)
         self.probe_btn = act("probe", "Sonda Z…", "Medir a superfície com a sonda (G38.2) e definir Z0.", self.probe)
+        self.frame_btn = act("select-area", "&Frame (contorno)…",
+                             "Percorrer o retângulo da área de trabalho com a ferramenta acima da placa e o "
+                             "spindle desligado, para conferir a posição da placa antes de usinar (como o "
+                             "Frame do RDWorks).", self.run_frame)
         acts.addWidget(self.home_btn, 0, 0)
         acts.addWidget(self.unlock_btn, 0, 1)
         acts.addWidget(self.zero_xy_btn, 1, 0)
         acts.addWidget(self.zero_xyz_btn, 1, 1)
         acts.addWidget(self.goto_btn, 2, 0)
         acts.addWidget(self.probe_btn, 2, 1)
-        acts.addWidget(self.reset_btn, 3, 0, 1, 2)
+        acts.addWidget(self.frame_btn, 3, 0, 1, 2)
+        acts.addWidget(self.reset_btn, 4, 0, 1, 2)
         col.addLayout(acts)
 
         self.jogpad = JogPad()
@@ -652,14 +665,16 @@ class MachinePanel(QWidget):
         self.start_btn.clicked.connect(lambda: self.start_program())
         self.pause_btn = QPushButton("&Pausar")
         self.pause_btn.setIcon(icon("pause"))
-        self.pause_btn.setToolTip("Pausa suave (feed hold '!'). Retome com o mesmo botão.")
+        self.pause_btn.setToolTip("Pausa na hora (feed hold '!', comando de tempo real): a máquina desacelera "
+                                  "no meio do movimento e para mantendo a posição. Retome com o mesmo botão.")
         self.pause_btn.clicked.connect(self.toggle_pause)
         self.stop_btn = QPushButton("Parar")
         self.stop_btn.setIcon(icon("stop"))
         self.stop_btn.setProperty("danger", True)
-        self.stop_btn.setToolTip("Interromper o programa com segurança: para de enviar, segura o movimento "
-                                 "(feed hold), espera a máquina parar e só então faz o reset. A posição é "
-                                 "mantida e não há ALARM:3 — dá para retomar da linha depois.")
+        self.stop_btn.setToolTip("Pausa a máquina NA HORA e pergunta se quer mesmo interromper (como o VPanel). "
+                                 "“Continuar” retoma de onde parou, sem erro. “Parar o trabalho” espera a máquina "
+                                 "parar e só então faz o reset: a posição é mantida e não há ALARM:3 — dá para "
+                                 "retomar da linha depois.")
         self.stop_btn.clicked.connect(self.stop_program)
         self.resume_btn = QPushButton("Iniciar da &linha…")
         self.resume_btn.setIcon(icon("redo"))
@@ -683,8 +698,19 @@ class MachinePanel(QWidget):
         self.check_travel.setToolTip("Antes de iniciar, confere se o programa somado ao zero de trabalho atual cabe no "
                                      "curso da máquina ($130–$132). Só funciona com homing ligado ($22=1) e com as "
                                      "configurações $$ já lidas.")
-        for c in (self.m6_pause, self.check_travel):
+        self.instant_pause_cb = QCheckBox("Pausa instantânea (experimental)")
+        self.instant_pause_cb.setChecked(False)
+        self.instant_pause_cb.setToolTip(
+            "Só para a Roland MDX-40A. Desligado: Pausar/Parar param de mandar blocos e a máquina termina o "
+            "bloco (linha) que já recebeu. Ligado: manda também o comando de pausa do NC da Roland para parar no "
+            "meio do bloco, como o VPanel. O código desse comando veio de engenharia reversa e ainda não foi "
+            "confirmado numa máquina real: teste primeiro com a fresa no ar. Se a origem G54 mudar ao pausar, o "
+            "BrokCAM para a máquina e desliga a opção.")
+        self.instant_pause_cb.toggled.connect(self._set_instant_pause)
+        self.instant_pause_cb.setVisible(False)
+        for c in (self.m6_pause, self.check_travel, self.instant_pause_cb):
             c.setAccessibleName(c.text())
+            c.setAccessibleDescription(c.toolTip())
             opts.addWidget(c)
         opts.addStretch(1)
         lay.addLayout(opts)
@@ -820,7 +846,11 @@ class MachinePanel(QWidget):
         if name == "connect":
             self.connect_btn.setText("&Conectar")
             self._update_enabled()
-            QMessageBox.warning(self, "Conexão", f"Não foi possível conectar:\n{msg}")
+            from brokcam.machine.mdx import link as mdx_link
+            if sys.platform == "win32" and mdx_link.needs_driver(msg) and mdx_link.driver_script():
+                self._offer_mdx_driver(msg)
+            else:
+                QMessageBox.warning(self, "Conexão", f"Não foi possível conectar:\n{msg}")
         self.console_append("err", f"{name}: {msg}")
         log.error("Comando %s falhou: %s", name, msg)
         if name == "home" and "por segurança" in msg:
@@ -828,6 +858,28 @@ class MachinePanel(QWidget):
             QMessageBox.warning(self, "Homing não iniciado",
                                 msg.split(": ", 1)[-1] + "\n\nUse Comandos e sonda › Fins de curso e homing para "
                                 "testar as chaves e corrigir a configuração.")
+
+    def _offer_mdx_driver(self, msg: str) -> None:
+        """A MDX-40A está com o driver de impressora do Windows: oferece instalar o WinUSB."""
+        from brokcam.machine.mdx import link as mdx_link
+        box = QMessageBox(QMessageBox.Icon.Warning, "Roland MDX-40A sem o driver WinUSB",
+                          "A MDX-40A foi encontrada, mas o Windows a está usando como impressora "
+                          "(driver usbprint), e o BrokCAM não consegue controlá-la assim.\n\n"
+                          "“Instalar driver” troca, só para esta máquina, pelo WinUSB que já vem no "
+                          "Windows. Vai aparecer um pedido de administrador; depois clique em ↻ e "
+                          "conecte de novo. Para voltar ao VPanel: InstalarDriverMDX.bat remover.",
+                          QMessageBox.StandardButton.Cancel, self)
+        box.setDetailedText(msg)
+        inst = box.addButton("Instalar driver", QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(inst)
+        box.exec()
+        if box.clickedButton() is inst:
+            if mdx_link.run_driver_installer():
+                self.console_append("sys", "Instalador do driver da MDX-40A aberto (aceite o pedido de "
+                                           "administrador). Depois atualize as portas e conecte.")
+            else:
+                QMessageBox.warning(self, "Instalar driver", "Não foi possível abrir o instalador do driver. "
+                                    "Rode InstalarDriverMDX.bat na pasta do BrokCAM.")
 
     def _on_command_result(self, name: str, result: Any) -> None:
         if name == "read_settings" and isinstance(result, dict):
@@ -922,6 +974,16 @@ class MachinePanel(QWidget):
         # sem efeito na MDX: M6 já é removido na conversão; o curso usa os $130–$132 do GRBL
         for w in (self.m6_pause, self.check_travel, *self._rapid_widgets):
             w.setVisible(not mdx)
+        self.instant_pause_cb.setVisible(mdx)
+        if mdx:
+            self._set_instant_pause(self.instant_pause_cb.isChecked())
+
+    def _set_instant_pause(self, on: bool) -> None:
+        if self.ctrl is not None and self.is_mdx():
+            try:
+                self.ctrl.instant_pause = bool(on)
+            except Exception:  # noqa: BLE001
+                log.exception("Não foi possível ajustar a pausa instantânea")
 
     def _check_mdx_mode(self) -> None:
         """A MDX-40A em modo RML-1 trava ao receber G-code: oferece gravar o modo NC Code."""
@@ -947,7 +1009,7 @@ class MachinePanel(QWidget):
         c = has and self.connected
         busy = self.streaming
         for w in (self.home_btn, self.unlock_btn, self.zero_xy_btn, self.zero_xyz_btn, self.goto_btn,
-                  self.probe_btn, *self.zero_axis_btns, self.jogpad, self.cmd, self.send_cmd_btn,
+                  self.probe_btn, self.frame_btn, *self.zero_axis_btns, self.jogpad, self.cmd, self.send_cmd_btn,
                   self.read_settings_btn, self.write_settings_btn):
             w.setEnabled(c and not busy)
         self.resume_btn.setEnabled(c and not busy and bool(self.program_lines))
@@ -1071,6 +1133,11 @@ class MachinePanel(QWidget):
 
     def _on_error(self, code: int, msg: str, line_no: int) -> None:
         if self.is_mdx():
+            on = bool(getattr(self.ctrl, "instant_pause", False))
+            if self.instant_pause_cb.isChecked() != on:
+                self.instant_pause_cb.blockSignals(True)
+                self.instant_pause_cb.setChecked(on)
+                self.instant_pause_cb.blockSignals(False)
             where = f" (perto da linha {line_no})" if line_no > 0 and self.program_lines else ""
             if line_no > 0 and self.program_lines:
                 self.programLine.emit(line_no - 1)
@@ -1285,27 +1352,34 @@ class MachinePanel(QWidget):
             box.button(QMessageBox.StandardButton.Yes).setText("Iniciar")
             if box.exec() != QMessageBox.StandardButton.Yes:
                 return
+        self._begin_stream(list(self.program_lines), int(start_line), bool(self.m6_pause.isChecked()))
+        log.info("Envio iniciado: %s (%d comandos)", self.program_name, self.n_commands)
+
+    def _begin_stream(self, lines: list[str], start_line: int = 1, m6_pause: bool = False,
+                      frame: bool = False) -> bool:
+        """Parte comum do envio do programa e do contorno (Frame)."""
         # o console não precisa de cada linha/ok do programa: menos sinais entre threads
         if hasattr(self.ctrl, "echo_stream"):
             self.ctrl.echo_stream = bool(self.show_ok.isChecked())
+        self._frame_active = frame
         fn = getattr(self.ctrl, "stream_program", None)
         if fn is not None:
-            self.bridge.run("stream_program", fn, list(self.program_lines), start_line=int(start_line),
-                            m6_pause=bool(self.m6_pause.isChecked()))
-        elif not self._call(("send_program", "stream"), list(self.program_lines)):
-            return
+            self.bridge.run("stream_program", fn, lines, start_line=int(start_line), m6_pause=m6_pause)
+        elif not self._call(("send_program", "stream"), lines):
+            self._frame_active = False
+            return False
         self.streaming = True
         self.paused = False
         self.stream_start = time.monotonic()
         self.paused_total = 0.0
-        self._last_progress = (0, 0, len(self.program_lines))
+        self._last_progress = (0, 0, len(lines))
         self.banner.hide()
         self.clock.start()
         self.pause_btn.setText("&Pausar")
         self.pause_btn.setIcon(icon("pause"))
         self.streamingChanged.emit(True)
         self._update_enabled()
-        log.info("Envio iniciado: %s (%d comandos)", self.program_name, self.n_commands)
+        return True
 
     def start_from_line(self) -> None:
         """Pergunta a linha inicial (sugere onde o último envio parou) e inicia dali."""
@@ -1338,11 +1412,49 @@ class MachinePanel(QWidget):
             self.pause_btn.setText("&Retomar")
             self.pause_btn.setIcon(icon("play"))
 
-    def stop_program(self) -> None:
-        """Parada segura (feed hold → espera parar → reset), sem perder a posição."""
+    def stop_program(self, confirm: bool | None = None) -> None:
+        """Parar como no VPanel: pausa NA HORA (feed hold) e pergunta.
+
+        “Continuar” retoma do ponto onde parou (cycle start), sem erro nem perda de posição.
+        “Parar o trabalho” faz a parada segura (espera ``Hold:0`` → reset), também sem perder a
+        posição. Com ``confirm=False`` (ou ``confirm_stop`` desligado) para direto.
+        """
         if not self.streaming:
             return
-        self._resume_line = int(getattr(self.ctrl, "last_stream_line", 0) or self._last_progress[1] or 0)
+        ask = self.confirm_stop if confirm is None else confirm
+        if ask:
+            was_paused = self.paused
+            if not was_paused:
+                self._realtime(("pause", "feed_hold"))
+                self.paused = True
+                self.pause_start = time.monotonic()
+                self.pause_btn.setText("&Retomar")
+                self.pause_btn.setIcon(icon("play"))
+            what = "o contorno (Frame)" if self._frame_active else "o programa"
+            if self.is_mdx() and not bool(getattr(self.ctrl, "instant_pause", False)):
+                how = ("A MDX-40A está terminando o bloco que já recebeu e vai parar (ligue a pausa instantânea "
+                       "experimental para parar no meio do bloco).")
+            else:
+                how = "A máquina foi pausada no ponto em que estava, mantendo a posição."
+            box = QMessageBox(QMessageBox.Icon.Warning, "Interromper o trabalho?",
+                              f"{how}\n\nInterromper {what}?\n\n• Continuar: retoma de onde parou, sem erro.\n"
+                              "• Parar o trabalho: encerra o envio sem perder a posição (dá para retomar "
+                              "depois com “Iniciar da linha…”).",
+                              QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
+            box.button(QMessageBox.StandardButton.Yes).setText("Parar o trabalho")
+            box.button(QMessageBox.StandardButton.No).setText("Continuar")
+            box.setDefaultButton(QMessageBox.StandardButton.No)
+            box.setEscapeButton(QMessageBox.StandardButton.No)
+            answer = box.exec()
+            if not self.streaming:          # terminou (ou falhou) enquanto a pergunta estava aberta
+                return
+            if answer != QMessageBox.StandardButton.Yes:
+                if not was_paused and self.paused:
+                    self.toggle_pause()     # retoma (~): continua do mesmo ponto
+                self.console_append("sys", "Interrupção cancelada: continuando.")
+                return
+        if not self._frame_active:
+            self._resume_line = int(getattr(self.ctrl, "last_stream_line", 0) or self._last_progress[1] or 0)
         fn = getattr(self.ctrl, "safe_stop", None)
         if fn is not None:
             self.console_append("warn", "Parando: segurando o movimento antes do reset…")
@@ -1350,6 +1462,111 @@ class MachinePanel(QWidget):
         else:
             self._realtime(("stop", "soft_reset", "reset"))
         self._finish_stream(aborted=True)
+
+    # ------------------------------------------------------------------ contorno (Frame)
+    def frame_source_bounds(self, source: str) -> tuple[float, float, float, float] | None:
+        """Retângulo de trabalho (mm) do programa carregado ou do contorno da placa."""
+        if source == "board":
+            fn = self.get_board_bounds
+            try:
+                b = fn() if fn is not None else None
+            except Exception:  # noqa: BLE001
+                log.exception("Falha ao ler o contorno da placa")
+                b = None
+            return tuple(float(v) for v in b[:4]) if b else None  # type: ignore[return-value]
+        return cut_bounds(self.program_lines) if self.program_lines else None
+
+    def frame_problems(self, rect: tuple[float, float, float, float], z: float) -> list[str]:
+        """Eixos em que o contorno sairia do curso da máquina (só GRBL com homing e $$ lidos)."""
+        if self.ctrl is None or self.is_mdx():
+            return []
+        try:
+            from brokcam.machine import safety
+            settings = dict(getattr(self.ctrl, "settings", {}) or {})
+            wco = getattr(self.ctrl, "wco", None)
+            if settings and wco is not None:
+                return safety.envelope_problems((rect[0], rect[1], z, rect[2], rect[3], z),
+                                                tuple(wco[:3]), settings)
+        except Exception:  # noqa: BLE001
+            log.exception("Falha ao conferir o curso do contorno")
+        return []
+
+    def run_frame(self) -> None:
+        """Pergunta as opções do contorno, mostra o tamanho e envia (DLC32 ou MDX-40A)."""
+        if self.ctrl is None or not self.connected or self.streaming:
+            return
+        base = self.state.split(":")[0]
+        if base in ("Alarm", "Hold", "Door", "Run", "Jog", "Home"):
+            QMessageBox.warning(self, "Frame", "A máquina precisa estar Ociosa para fazer o contorno "
+                                f"(estado atual: {STATE_PT.get(base, base)}).")
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Frame — contorno da área")
+        lay = QVBoxLayout(dlg)
+        form = ParamForm(FRAME_GROUP, dict(self._frame_values), show_presets=False)
+        lay.addWidget(form)
+        info = QLabel()
+        info.setWordWrap(True)
+        info.setTextFormat(Qt.TextFormat.RichText)
+        info.setAccessibleName("Tamanho da área do contorno")
+        lay.addWidget(info)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        ok_btn = bb.button(QDialogButtonBox.StandardButton.Ok)
+        ok_btn.setText("Executar contorno")
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        lay.addWidget(bb)
+        kind = self.machine_kind()
+        state: dict[str, Any] = {}
+
+        def refresh(_v: Any = None) -> None:
+            vals = form.values()
+            pal = theme.palette()
+            b = self.frame_source_bounds(vals["source"])
+            state.clear()
+            if b is None:
+                msg = ("Nenhum programa carregado no painel Programa (ou ele não tem cortes)."
+                       if vals["source"] == "program" else "O projeto não tem contorno de placa (Edge_Cuts).")
+                info.setText(f"<span style='color:{pal.danger}'>{html.escape(msg)}</span>")
+                ok_btn.setEnabled(False)
+                return
+            try:
+                res = frame_program(b, vals, kind)
+            except ValueError as exc:
+                info.setText(f"<span style='color:{pal.danger}'>{html.escape(str(exc))}</span>")
+                ok_btn.setEnabled(False)
+                return
+            state["res"] = res
+            text = f"<b>Área: {html.escape(frame_summary(res))}</b>"
+            if kind == "mdx" and not vals["spindle"]:
+                text += ("<br>MDX-40A sem spindle: os lados são percorridos na velocidade de deslocamento (G0) "
+                         "da máquina; a pausa em cada canto dá tempo de conferir.")
+            probs = self.frame_problems(res.rect, float(vals["z_safe"]))
+            if probs:
+                text += (f"<br><span style='color:{pal.warning}'>⚠ Sairia do curso da máquina: "
+                         + html.escape("; ".join(probs)) + "</span>")
+            text += "<br>Confira que o zero de trabalho X0 Y0 está definido. Parar interrompe a qualquer momento."
+            info.setText(text)
+            ok_btn.setEnabled(True)
+
+        form.valuesChanged.connect(refresh)
+        refresh()
+        dlg.resize(500, 560)
+        if dlg.exec() != QDialog.DialogCode.Accepted or "res" not in state:
+            return
+        self._frame_values = form.values()
+        res = state["res"]
+        self.console_append("sys", f"Frame: contornando {frame_summary(res)} a Z {self._frame_values['z_safe']:g} mm.")
+        self._begin_stream(list(res.lines), frame=True)
+        self.prog_label.setText(f"<b>Frame — contorno da área</b> — {html.escape(frame_summary(res))}")
+
+    def _restore_prog_label(self) -> None:
+        if self.program_lines:
+            est = f" · tempo estimado {units.fmt_time(self.estimate_s)}" if self.estimate_s else ""
+            self.prog_label.setText(f"<b>{html.escape(self.program_name)}</b> — {self.n_commands:,} comandos{est}"
+                                    .replace(",", "."))
+        else:
+            self.prog_label.setText("Nenhum programa carregado. Gere o G-code e use “Enviar à máquina”.")
 
     def _finish_stream(self, aborted: bool = False) -> None:
         if not self.streaming:
@@ -1360,6 +1577,15 @@ class MachinePanel(QWidget):
         self._update_times()
         self.streamingChanged.emit(False)
         self._update_enabled()
+        if self._frame_active:
+            self._frame_active = False
+            msg = "Contorno (Frame) interrompido." if aborted else "Contorno (Frame) concluído."
+            self.console_append("warn" if aborted else "sys", msg)
+            self._restore_prog_label()
+            self.prog_bar.setValue(0)
+            self.lines_label.setText("Linha —")
+            log.info(msg)
+            return
         msg = "Programa interrompido." if aborted else "Programa concluído."
         self.console_append("warn" if aborted else "sys", msg)
         if not aborted:
@@ -1372,6 +1598,9 @@ class MachinePanel(QWidget):
         if total > 0:
             self.prog_bar.setValue(int(1000 * min(acked, total) / total))
         if acked > 0:
+            if self._frame_active:          # as linhas do contorno não existem no editor
+                self.lines_label.setText(f"Contorno: linha {acked} de {total}")
+                return
             self.lines_label.setText(f"Linha {acked:,} de {total:,}".replace(",", "."))
             self.programLine.emit(acked - 1)
 

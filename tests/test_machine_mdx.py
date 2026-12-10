@@ -150,6 +150,13 @@ def test_z0_sensor_probe(mdx):
         mdx.probe_z()
 
 
+def test_z0_sensor_probe_detects_unchanged_origin(mdx):
+    """Se o firmware não gravar o Z0 no G54, o BrokCAM não pode dar o ciclo como certo."""
+    mdx.link.origins[3][2] = -55.0          # já igual ao que o "sensor" do simulador mede
+    with pytest.raises(MdxError, match="não mudou"):
+        mdx.probe_z()
+
+
 def test_unsupported_commands_explain(mdx):
     for fn in (mdx.home, mdx.unlock, lambda: mdx.send_command("G0 X0"), mdx.read_settings):
         with pytest.raises(MdxError):
@@ -193,3 +200,30 @@ def test_port_names_and_usb_error_text(monkeypatch):
     monkeypatch.setattr("sys.platform", "win32")
     err = NotImplementedError("Operation not supported or unimplemented on this platform")
     assert "Zadig" in explain_usb_error(err)
+
+
+def test_open_link_explains_roland_driver_on_windows(monkeypatch):
+    """No Windows, com o driver usbprint da Roland, o pyusb levanta NotImplementedError."""
+    from brokcam.machine.mdx import link as linkmod
+    from brokcam.machine.mdx._rollingmill.usb import MdxUSB
+
+    def boom(*_a, **_k):
+        raise NotImplementedError("Operation not supported or unimplemented on this platform")
+
+    monkeypatch.setattr("sys.platform", "win32")
+    monkeypatch.setattr(linkmod, "usb_backend", lambda: object())
+    monkeypatch.setattr(MdxUSB, "discover", classmethod(lambda cls, **k: boom()))
+    with pytest.raises(linkmod.MdxConnectionError, match="Zadig"):
+        linkmod.open_link()
+
+
+def test_driver_hint_and_script_present():
+    from brokcam.machine.mdx import link as linkmod
+    msg = "Não foi possível abrir a MDX-40A: falta o driver WinUSB. " + linkmod.ZADIG_HELP
+    assert linkmod.needs_driver(msg)
+    assert not linkmod.needs_driver("A Roland MDX-40A não foi encontrada no USB.")
+    script = linkmod.driver_script()
+    assert script is not None and script.name == "instalar_driver_mdx.ps1"
+    raw = script.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")              # UTF-8 com BOM (PowerShell 5.1)
+    assert b"VID_${VID}&PID_${PID_}" in raw and b"winusb.inf" in raw

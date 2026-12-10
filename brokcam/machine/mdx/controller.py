@@ -32,12 +32,20 @@ from brokcam.machine.mdx.link import MDX_SIM_PORT, find_devices, open_link
 
 log = logging.getLogger(__name__)
 
-__all__ = ["MdxController", "MdxError", "ERROR_TEXTS", "WCS_SLOT"]
+__all__ = ["MdxController", "MdxError", "ERROR_TEXTS", "WCS_SLOT", "PAUSE_WVALUE", "RESUME_WVALUE"]
 
 Callback = Callable[..., None] | None
 
 #: Slot do RollingMill usado como zero de trabalho do BrokCAM: 3 = G54.
 WCS_SLOT = 3
+
+#: Pausa/retomada do NC no MEIO do bloco, como o botão Pause do VPanel. Os códigos vêm da tabela
+#: "Uncertain/Unknown" do RollingMill (``docs/usb-protocol.md``: ``0x03f0`` = "NC code execution -
+#: Pause", ``0x03f1`` = "Resume"), ainda NÃO confirmados numa máquina real. Por isso só são usados
+#: com ``MdxController.instant_pause = True`` (opção experimental da interface, desligada por
+#: padrão) e com a proteção de origem descrita em :meth:`MdxController.pause`.
+PAUSE_WVALUE = 0x03f0
+RESUME_WVALUE = 0x03f1
 
 #: Erros do firmware (GET 0x2100), traduzidos da tabela de mensagens do VPanel.
 ERROR_TEXTS: dict[int, str] = {
@@ -115,6 +123,9 @@ class MdxController:
         self._last_error = False
         self._none_polls = 0
         self._motion_seen_at = 0.0
+        #: pausa no meio do bloco (experimental, ver :data:`PAUSE_WVALUE`); com ``False`` a pausa
+        #: só para de mandar blocos e a máquina termina o bloco que já recebeu
+        self.instant_pause = False
         self._reset_stream()
 
     def _reset_stream(self) -> None:
@@ -124,6 +135,8 @@ class MdxController:
         self._phase = ""                 # "" | feeding | draining | pause
         self._phase_since = 0.0
         self._user_paused = False
+        self._instant_paused = False
+        self._origin_at_pause: tuple[float, ...] | None = None
         self._streaming = False
         self._stream_total = 0
         self._stream_base = 0
@@ -188,7 +201,12 @@ class MdxController:
         try:
             m = MDX40A(link)
             m.set_active_wcs(WCS_SLOT)
-            s = m.poll()
+            s = None
+            for _ in range(10):          # logo após ligar/reconectar a 1ª leitura pode falhar
+                s = m.poll()
+                if s is not None and s.ready:
+                    break
+                time.sleep(0.2)
         except Exception as exc:  # noqa: BLE001
             try:
                 link.release()
@@ -509,17 +527,58 @@ class MdxController:
 
     # ------------------------------------------------------------------ pausa / parada
     def pause(self) -> None:
-        """Para de mandar blocos; a máquina termina os que já estão no buffer dela e para.
+        """Pausa o envio.
 
-        Atenção: a MDX não tem "feed hold" documentado pelo USB. Uma pausa no meio de um
-        corte pode fazer a máquina reclamar da falta de blocos (luz VIEW); prefira pausar
-        com a fresa fora da peça ou usar Parar.
+        Padrão (``instant_pause = False``): para de mandar blocos; a máquina termina o bloco
+        que já recebeu (o envio é um bloco por vez) e para. É a pausa "até o fim da linha".
+
+        Com ``instant_pause = True`` (experimental) manda também o comando de pausa do NC
+        (:data:`PAUSE_WVALUE`), que deve parar no meio do bloco como o VPanel. Como o código
+        não está confirmado, a origem G54 é lida antes e depois: se ela mudar, a máquina é
+        parada na hora, a opção é desligada e o usuário é avisado (refaça o zero).
         """
+        warn: str | None = None
         with self._io:
-            if self._streaming and self._phase == "feeding" and self._job is not None:
-                self._job.pause()
-                self._user_paused = True
-                self._emit_line("info", "Pausa pedida: a MDX-40A termina os blocos que já recebeu.")
+            if not (self._streaming and self._phase == "feeding" and self._job is not None) \
+                    or self._user_paused:
+                return
+            self._job.pause()
+            self._user_paused = True
+            if not (self.instant_pause and self._m is not None):
+                self._emit_line("info", "Pausa pedida: a MDX-40A termina o bloco que já recebeu e para.")
+                return
+            m = self._m
+            before = self._read_origin()
+            try:
+                m._link.vend_set(PAUSE_WVALUE)
+            except Exception as exc:  # noqa: BLE001
+                self._emit_line("info", f"Pausa instantânea falhou ({exc}); a máquina termina o bloco atual.")
+                return
+            self._instant_paused = True
+            self._origin_at_pause = before
+            after = self._read_origin()
+            if before is not None and after is not None and \
+                    max(abs(a - b) for a, b in zip(before, after)) > 0.0005:
+                warn = (f"A origem G54 mudou ao mandar a pausa instantânea (antes X{before[0]:.3f} "
+                        f"Y{before[1]:.3f} Z{before[2]:.3f}, agora X{after[0]:.3f} Y{after[1]:.3f} "
+                        f"Z{after[2]:.3f}). A máquina foi parada e a pausa instantânea desligada. "
+                        "Refaça o zero de trabalho antes de continuar.")
+            else:
+                self._emit_line("info", "Pausa instantânea (experimental) enviada à MDX-40A.")
+        if warn is not None:
+            self.instant_pause = False
+            self.stop()
+            self._emit("on_error", -1, warn, self.last_stream_line)
+
+    def _read_origin(self) -> tuple[float, float, float] | None:
+        """Origem G54 lida da máquina agora (mm) ou ``None`` se não deu para ler."""
+        if self._m is None:
+            return None
+        try:
+            o = self._m.get_wcs_origin(WCS_SLOT)
+        except Exception:  # noqa: BLE001
+            return None
+        return (float(o[0]), float(o[1]), float(o[2])) if o else None
 
     feed_hold = pause
 
@@ -534,6 +593,14 @@ class MdxController:
                 except MdxError as exc:
                     self._emit("on_error", -1, str(exc), self.last_stream_line)
             elif self._user_paused and self._job is not None:
+                if self._instant_paused and self._m is not None:
+                    try:
+                        self._m._link.vend_set(RESUME_WVALUE)
+                    except Exception as exc:  # noqa: BLE001
+                        self._emit("on_error", -1, f"Não foi possível retomar a MDX-40A: {exc}",
+                                   self.last_stream_line)
+                        return
+                    self._instant_paused = False
                 self._user_paused = False
                 self._job.run()
 
@@ -552,6 +619,7 @@ class MdxController:
             if self._m is not None:
                 self._m.stop_motion()
                 self._m.spindle_off()
+            self._instant_paused = False
         self._finish_stream(False)
 
     soft_reset = stop
@@ -762,6 +830,7 @@ class MdxController:
         ignorados: a MDX usa os valores configurados nela.
         """
         self._require_idle()
+        z_before = float(self.work_offset(fresh=True)[2])
         with self._io:
             try:
                 self._probe.start()
@@ -778,7 +847,16 @@ class MdxController:
         if "ended" not in msg:
             raise MdxError("O ciclo do sensor Z0 não foi concluído; o Z0 não foi confirmado. "
                            f"({msg})")
-        return float(self.work_offset()[2])
+        z_after = float(self.work_offset(fresh=True)[2])
+        if abs(z_after - z_before) < 0.0005:
+            # o ciclo rodou, mas a origem G54 lida de volta não mudou: o firmware pode ter gravado
+            # o Z0 em outro sistema de coordenadas. Não confiar nesse zero para cortar.
+            raise MdxError("O sensor Z0 tocou, mas o Z0 do G54 lido de volta não mudou "
+                           f"(continua {z_after:.3f} mm de máquina). Não envie programas com esse zero: "
+                           "confira a profundidade com um jog cuidadoso ou zere o Z com o botão Z0.")
+        self._emit_line("info", f"Sensor Z0: Z0 do G54 passou de {z_before:.3f} para {z_after:.3f} mm "
+                                "(coordenadas de máquina).")
+        return z_after
 
     # ------------------------------------------------------------------ modo NC
     def set_nc_mode(self) -> bool:

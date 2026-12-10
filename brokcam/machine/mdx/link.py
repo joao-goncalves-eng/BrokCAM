@@ -13,24 +13,63 @@ from __future__ import annotations
 
 import logging
 import sys
+from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
 
 __all__ = ["MDX_VID", "MDX_PID", "MDX_PORT", "MDX_SIM_PORT", "is_mdx_port", "usb_backend",
-           "find_devices", "open_link", "MdxConnectionError", "ZADIG_HELP"]
+           "find_devices", "open_link", "MdxConnectionError", "ZADIG_HELP", "DRIVER_HINT",
+           "driver_script", "run_driver_installer", "needs_driver"]
 
 MDX_VID = 0x0B75           # Roland DG
 MDX_PID = 0x03DB           # MDX-40A
 MDX_PORT = "USB:MDX-40A"
 MDX_SIM_PORT = "SIMULADOR-MDX"
 
+#: Marca as mensagens de erro que pedem a instalação do driver (a UI oferece o botão).
+DRIVER_HINT = "driver WinUSB"
+
 ZADIG_HELP = (
-    "No Windows, a MDX-40A precisa do driver WinUSB para o BrokCAM controlá-la (o driver da "
-    "Roland só funciona com o VPanel). Com a máquina ligada no USB, abra o Zadig "
-    "(https://zadig.akeo.ie), marque Options › List All Devices, escolha a MDX-40A "
-    "(USB ID 0B75 03DB), selecione WinUSB e clique em Replace Driver. Para voltar ao VPanel, "
-    "reinstale o driver da Roland. Passo a passo: docs/INSTALACAO.md.")
+    "No Windows, a MDX-40A precisa do driver WinUSB (que já vem no Windows) para o BrokCAM "
+    "controlá-la; por padrão o Windows a trata como impressora (driver usbprint, usado pelo "
+    "VPanel). Clique em “Instalar driver” (ou rode InstalarDriverMDX.bat na pasta do BrokCAM) e "
+    "aceite o pedido de administrador. Alternativa: Zadig (https://zadig.akeo.ie), escolhendo a "
+    "MDX-40A (USB ID 0B75 03DB) e WinUSB. Para voltar ao VPanel: InstalarDriverMDX.bat remover. "
+    "Passo a passo: docs/INSTALACAO.md.")
+
+
+def needs_driver(message: str) -> bool:
+    """A mensagem de erro de conexão indica que falta o driver WinUSB?"""
+    return DRIVER_HINT in (message or "")
+
+
+def driver_script() -> Path | None:
+    """Caminho do ``tools/instalar_driver_mdx.ps1`` (código-fonte ou executável)."""
+    here = Path(__file__).resolve()
+    for base in (here.parents[3], here.parents[2]):     # raiz do projeto / _internal do .exe
+        p = base / "tools" / "instalar_driver_mdx.ps1"
+        if p.is_file():
+            return p
+    return None
+
+
+def run_driver_installer(remove: bool = False) -> bool:
+    """Abre o instalador do driver numa janela do PowerShell (ele pede o UAC sozinho).
+
+    Não espera terminar. Devolve ``False`` se não estiver no Windows ou o script não existir.
+    """
+    if sys.platform != "win32":
+        return False
+    script = driver_script()
+    if script is None:
+        return False
+    import subprocess
+    args = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)]
+    if remove:
+        args.append("-Remover")
+    subprocess.Popen(args, creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+    return True
 
 
 class MdxConnectionError(OSError):
@@ -97,14 +136,16 @@ def open_link(port: str = MDX_PORT, timeout_ms: int = 2000) -> Any:
     from brokcam.machine.mdx._rollingmill.usb import MdxUSB
     try:
         return MdxUSB.discover(timeout=timeout_ms, backend=be)
+    except (usb.core.USBError, NotImplementedError, ValueError) as exc:
+        # antes do RuntimeError: NotImplementedError herda dele, e é assim que o pyusb
+        # informa no Windows que a máquina ainda está com o driver da Roland (usbprint)
+        raise MdxConnectionError(explain_usb_error(exc)) from exc
     except RuntimeError as exc:
         if "not found" in str(exc):
             raise MdxConnectionError(
                 "A Roland MDX-40A não foi encontrada no USB. Confira se ela está ligada, se o "
                 "cabo USB está conectado e se o VPanel está fechado.") from exc
         raise MdxConnectionError(f"Falha ao abrir a MDX-40A: {exc}") from exc
-    except (usb.core.USBError, NotImplementedError, ValueError) as exc:
-        raise MdxConnectionError(explain_usb_error(exc)) from exc
 
 
 def explain_usb_error(exc: BaseException) -> str:
@@ -116,7 +157,7 @@ def explain_usb_error(exc: BaseException) -> str:
     not_supported = ("not supported" in low or "not implemented" in low or backend_code == -12
                      or isinstance(exc, NotImplementedError))
     if sys.platform == "win32" and (not_supported or "entity not found" in low or backend_code == -5):
-        return "Não foi possível abrir a MDX-40A: o Windows está usando o driver da Roland. " + ZADIG_HELP
+        return "Não foi possível abrir a MDX-40A: falta o driver WinUSB. " + ZADIG_HELP
     if "access denied" in low or "insufficient permissions" in low or errno == 13 or backend_code == -3:
         if sys.platform == "win32":
             return ("Acesso negado à MDX-40A: outro programa (VPanel ou outra janela do BrokCAM) "

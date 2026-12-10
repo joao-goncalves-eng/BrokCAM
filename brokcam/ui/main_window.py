@@ -158,6 +158,7 @@ class MainWindow(QMainWindow):
         # arrastado para qualquer borda, empilhado em abas ou destacado como janela
         self.machine = MachinePanel(controller=controller, confirm_send=bool(self.settings.ui("confirm_send")),
                                     split=True)
+        self.machine.get_board_bounds = lambda: self.project.board_bounds("outline")   # Frame › contorno da placa
         L, R, B = (Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea,
                    Qt.DockWidgetArea.BottomDockWidgetArea)
 

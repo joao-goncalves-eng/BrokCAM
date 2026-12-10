@@ -16,10 +16,30 @@ usa [Versionamento Semântico](https://semver.org/lang/pt-BR/) — veja
   programa em partes enviadas uma de cada vez. Se a máquina estiver no modo RML-1, o BrokCAM
   oferece gravar o modo NC Code. A aba *Config. máquina* ganha uma página da MDX-40A.
   Protocolo USB do projeto [RollingMill](https://github.com/TeaEngineering/rollingmill) (MIT),
-  em `brokcam/machine/mdx/_rollingmill/`. No Windows exige trocar o driver da Roland pelo
-  WinUSB com o Zadig (passo a passo em `docs/INSTALACAO.md`).
+  em `brokcam/machine/mdx/_rollingmill/`. No Windows precisa do driver WinUSB (ver abaixo).
+- **Driver WinUSB da MDX-40A sem baixar nada** (`tools/instalar_driver_mdx.ps1`,
+  `InstalarDriverMDX.bat`): liga a máquina ao WinUSB do próprio Windows no lugar do driver de
+  impressora (`usbprint`), com catálogo assinado por um certificado local (chave privada apagada)
+  e opção `remover` para voltar ao VPanel. Também como tarefa opcional do instalador e como botão
+  **Instalar driver** quando a conexão falha por falta dele. Testado numa MDX-40A real no
+  Windows 10: conexão, leitura de estado, origem G54, modo e sensor Z0.
 - Máquina virtual **`SIMULADOR-MDX`** para testar a MDX-40A sem hardware.
 - *Salvar G-code* com o tipo **"NC Code para Roland MDX-40A / VPanel"**.
+- **Frame (contorno da área)**, como o do RDWorks: botão *Frame (contorno)…* no painel *Controle
+  e jog*. A máquina percorre o retângulo do trabalho com a ferramenta no Z seguro e o spindle
+  desligado, para conferir a posição da placa antes de usinar. O retângulo vem dos movimentos de
+  corte do programa carregado (ignora os rápidos) ou do contorno da placa do projeto; opções de
+  margem, altura, velocidade, pausa nos cantos e voltas, com o tamanho mostrado antes de executar
+  e aviso se sair do curso ($130–$132). Funciona na DLC32/GRBL e na MDX-40A (sem spindle a MDX usa
+  G0, porque G1 com o spindle desligado para a máquina com erro). Pausar/Parar funcionam durante o
+  contorno. Módulo puro `brokcam/gcode/frame.py`.
+- **Parar como no VPanel:** o botão *Parar* pausa a máquina NA HORA (feed hold) e pergunta se quer
+  interromper. *Continuar* retoma do mesmo ponto, sem erro; *Parar o trabalho* faz a parada segura
+  de antes (sem ALARM:3).
+- **MDX-40A: pausa instantânea (experimental, desligada por padrão).** Opção no painel Programa que
+  manda o comando de pausa do NC da Roland (`0x03f0`/`0x03f1`, da tabela "incerta" do RollingMill)
+  para parar no meio do bloco. Proteção: se a origem G54 mudar ao pausar, a máquina para e a opção é
+  desligada. Sem a opção, a pausa da MDX continua terminando o bloco atual.
 
 ### Alterado
 - Novas dependências: `pyusb` e `libusb-package` (biblioteca libusb-1.0, incluída no executável).

@@ -65,10 +65,18 @@ brazilianportuguese.BcamType=Projeto do BrokCAM
 english.AssocGroup=File associations:
 english.AssocBcam=Open .bcam projects with BrokCAM (double click)
 english.BcamType=BrokCAM project
+brazilianportuguese.DriverGroup=Máquinas:
+brazilianportuguese.MdxDriver=Instalar o driver USB da Roland MDX-40A (WinUSB; pede administrador)
+brazilianportuguese.MdxDriverRun=Instalando o driver da Roland MDX-40A...
+english.DriverGroup=Machines:
+english.MdxDriver=Install the Roland MDX-40A USB driver (WinUSB; asks for administrator)
+english.MdxDriverRun=Installing the Roland MDX-40A driver...
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "assocbcam"; Description: "{cm:AssocBcam}"; GroupDescription: "{cm:AssocGroup}"
+; driver WinUSB da Roland MDX-40A (troca o driver de impressora do Windows; o VPanel deixa de achar a máquina)
+Name: "mdxdriver"; Description: "{cm:MdxDriver}"; GroupDescription: "{cm:DriverGroup}"; Flags: unchecked
 
 [InstallDelete]
 ; Atualização: remove a pasta interna da versão anterior para não sobrarem bibliotecas antigas
@@ -88,4 +96,10 @@ Root: HKA; Subkey: "Software\Classes\BrokCAM.Projeto\DefaultIcon"; ValueType: st
 Root: HKA; Subkey: "Software\Classes\BrokCAM.Projeto\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: assocbcam
 
 [Run]
+; o script pede o UAC sozinho e grava um log em %TEMP%\brokcam-driver-mdx.log
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\_internal\tools\instalar_driver_mdx.ps1"" -Silencioso"; StatusMsg: "{cm:MdxDriverRun}"; Flags: runhidden waituntilterminated; Tasks: mdxdriver
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+; devolve a MDX-40A ao driver de impressora do Windows (VPanel) se o driver foi instalado por aqui
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\_internal\tools\instalar_driver_mdx.ps1"" -Remover -Silencioso"; RunOnceId: "RemoverDriverMDX"; Flags: runhidden waituntilterminated; Tasks: mdxdriver
