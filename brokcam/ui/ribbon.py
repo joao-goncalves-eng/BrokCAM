@@ -150,6 +150,12 @@ class Ribbon(QFrame):
         super().resizeEvent(ev)
         self._fit()
 
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """A largura mínima NÃO é a da faixa com rótulos: senão a janela nunca fica estreita o
+        bastante para a faixa se compactar (e, maximizada numa tela de 1366/1536 px, passaria da
+        tela). Abaixo da largura com rótulos a faixa vira só ícones (``_fit``)."""
+        return QSize(MIN_RIBBON_WIDTH, super().minimumSizeHint().height())
+
     def _fit(self) -> None:
         """Compacta (só ícones) quando os rótulos não cabem; volta quando houver espaço."""
         if not self._compact:
@@ -201,6 +207,10 @@ class Ribbon(QFrame):
                 else:
                     b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if on
                                          else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+
+
+#: largura mínima da faixa (compacta): o resto é cortado só em janelas muito estreitas
+MIN_RIBBON_WIDTH = 640
 
 
 class SegmentedControl(QFrame):

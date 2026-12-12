@@ -82,7 +82,7 @@ def test_main_window_opens(qapp):
     assert win.stack.currentWidget() is win.welcome          # projeto vazio -> tela inicial
     assert win.dock_project.isVisible() and win.dock_props.isVisible()
     titles = [a.text().replace("&", "") for a in win.menuBar().actions()]
-    assert titles == ["Arquivo", "Editar", "Exibir", "Operações", "Máquina", "Ajuda"]
+    assert titles == ["Arquivo", "Editar", "Exibir", "Operações", "Máquina", "Janelas", "Ajuda"]
     # todos os botões da barra de ferramentas têm nome acessível
     for a in win.toolbar.actions():
         w = win.toolbar.widgetForAction(a)

@@ -574,9 +574,16 @@ class Project(QObject):
                 "name": e.name, "kind": e.kind, "role": e.role, "color": e.color,
                 "visible": e.visible, "transform": e.transform.to_json(), "group": e.group,
             })
+            from brokcam.core.serialize import layer_to_json
             if not src:
-                from brokcam.core.serialize import layer_to_json
                 layers[-1]["inline"] = layer_to_json(e.layer)
+            else:
+                # cópia da camada já interpretada: o projeto abre mesmo se os arquivos Gerber/
+                # Excellon não estiverem mais no caminho salvo (backup, outra pasta, outro PC)
+                try:
+                    layers[-1]["embedded"] = layer_to_json(e.layer)
+                except (TypeError, ValueError):
+                    pass
         jobs = []
         for j in self.jobs:
             d = {
@@ -611,12 +618,34 @@ def read_project_file(path: str) -> dict[str, Any]:
     base = os.path.dirname(os.path.abspath(path))
     for lay in data.get("layers", []):
         p = lay.get("path", "")
-        rel = lay.get("relpath", "")
-        if (not p or not os.path.exists(p)) and rel:
-            cand = os.path.normpath(os.path.join(base, rel))
-            if os.path.exists(cand):
-                lay["path"] = cand
+        if p and os.path.exists(p):
+            continue
+        found = find_layer_file(lay, [base])
+        if found:
+            lay["path"] = found
     return data
+
+
+def find_layer_file(lay: dict[str, Any], folders: list[str], depth: int = 2) -> str | None:
+    """Procura o arquivo de uma camada: caminho relativo salvo e, depois, o mesmo nome de arquivo
+    em ``folders`` (e subpastas até ``depth`` níveis). ``None`` se não achar."""
+    rel = lay.get("relpath", "")
+    name = os.path.basename(lay.get("path", "") or rel or "")
+    for base in folders:
+        if rel:
+            cand = os.path.normpath(os.path.join(base, rel))
+            if os.path.isfile(cand):
+                return cand
+        if not name:
+            continue
+        root_depth = base.rstrip(os.sep).count(os.sep)
+        for dirpath, dirnames, filenames in os.walk(base):
+            if name in filenames:
+                return os.path.join(dirpath, name)
+            if dirpath.count(os.sep) - root_depth >= depth:
+                dirnames[:] = []
+            dirnames[:] = [d for d in dirnames if not d.startswith((".", "__"))]
+    return None
 
 
 def _relpath(p: str, base: str) -> str:

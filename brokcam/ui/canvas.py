@@ -876,6 +876,7 @@ class CanvasView(QGraphicsView):
     zoomChanged = Signal(float)
     editAction = Signal(int, str, object)   # job_id, ação ("delete","keep","trim","reverse","reoptimize"), dados
     editModeChanged = Signal(bool)
+    simStateChanged = Signal(bool, bool)   # simulação aberta, rodando (botão Simular/Pausar da faixa)
 
     def __init__(self, parent: QWidget | None = None, *, opengl: bool = False) -> None:
         super().__init__(parent)
@@ -1793,6 +1794,7 @@ class CanvasView(QGraphicsView):
         self._place_sim_bar()
         self.sim_timer.start()
         self._sim_apply()
+        self.simStateChanged.emit(True, True)
         return True
 
     def sim_toggle(self) -> None:
@@ -1806,6 +1808,7 @@ class CanvasView(QGraphicsView):
         else:
             self.sim_timer.stop()
         self._sim_apply()
+        self.simStateChanged.emit(True, self.sim_running)
 
     def sim_seek(self, t: float) -> None:
         if self.sim is None:
@@ -1821,8 +1824,11 @@ class CanvasView(QGraphicsView):
         self.sim_item = None
         self.sim = None
         self.sim_keys = set()
+        was_open = self.sim is not None or self.sim_bar.isVisible()
         self.sim_bar.hide()
         self.tool_marker.hide()
+        if was_open:
+            self.simStateChanged.emit(False, False)
 
     def _sim_tick(self) -> None:
         if self.sim is None:
@@ -1833,6 +1839,9 @@ class CanvasView(QGraphicsView):
             self.sim_t = self.sim.total
             self.sim_running = False
             self.sim_timer.stop()
+            self._sim_apply()
+            self.simStateChanged.emit(True, False)
+            return
         self._sim_apply()
 
     def _sim_apply(self) -> None:
@@ -1849,5 +1858,15 @@ class CanvasView(QGraphicsView):
         self.sim_bar.adjustSize()
         sz: QSize = self.sim_bar.sizeHint()
         w = min(sz.width(), self.width() - 32)
-        self.sim_bar.setGeometry((self.width() - w) // 2, self.height() - sz.height() - 16, w, sz.height())
+        x = (self.width() - w) // 2
+        y = self.height() - sz.height() - 16
+        nav = self.nav_bar.geometry()
+        if self.nav_bar.isVisible() and x + w > nav.left() - 8:
+            # não fica embaixo da barra de zoom: à esquerda dela se couber, senão acima dela
+            if nav.left() - 8 - 16 >= sz.width():
+                x = max(16, nav.left() - 8 - w)
+            else:
+                y = nav.top() - sz.height() - 8
+        self.sim_bar.setGeometry(x, y, w, sz.height())
+        self.sim_bar.raise_()
 

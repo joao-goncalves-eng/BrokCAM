@@ -178,6 +178,19 @@ UI (`brokcam/ui/`):
 - **Homing:** `GrblController.home()` faz pré-teste (`homing_preflight`) e recusa se algum fim de
   curso aparece acionado em repouso. `limit_guard` para a máquina se uma chave antes solta for
   acionada durante Run/Jog (reforço; a proteção real é `$21` na placa).
+- **Tamanhos mínimos = cabe na tela do dono** (1536×816 lógicos a 125 %): a soma dos mínimos de faixa,
+  área central e painéis vira o mínimo da janela; se passar da tela, o Windows "maximiza" maior que ela e o
+  rodapé não cresce. Regras: `Ribbon.minimumSizeHint` usa `MIN_RIBBON_WIDTH` (a faixa compacta sozinha);
+  `WelcomeView.setMinimumSize` explícito (ela está no mesmo `QStackedWidget` do canvas); editores/tabelas
+  dos painéis com `setMinimumSize` pequeno. `tests/test_ui_window_fit.py` garante mínimo ≤ 1000×600.
+- **Geometria da janela:** `show_initial()` (chamado em `app.main`) aplica `window.normal` + `window.maximized`
+  limitados à `availableGeometry` (`fit_rect`); o `geometry` antigo (saveGeometry v3) só é lido
+  (`initial_geometry`). Não volte a usar `restoreGeometry` antes do `show`.
+- **Menu Janelas** (`_build_windows_menu`): ações próprias (o `toggleViewAction` dos painéis da máquina fica
+  desabilitado no Preparar); `_show_dock` troca de espaço e `_ensure_docked` reencaixa painéis removidos.
+- **`.bcam` autossuficiente:** cada camada com arquivo grava também `embedded` (`layer_to_json`); ao abrir,
+  `find_layer_file` (relpath → mesmo nome na pasta) e depois a cópia embutida; sem cópia, `_locate_missing`
+  pede a pasta. A camada aberta da cópia mantém `source_path` (salvar de novo preserva o caminho).
 - **Frame / contorno** (`gcode/frame.py`, `MachinePanel.run_frame`): o programa do contorno é G-code GRBL
   comum enviado pelo mesmo `stream_program` (na MDX é convertido como qualquer programa), com
   `MachinePanel._frame_active` para não mexer no editor/linha de retomada. Retângulo = `cut_bounds` (só

@@ -209,6 +209,7 @@ class GcodePanel(QWidget):
         lay.setSpacing(6)
         bar = QHBoxLayout()
         bar.setSpacing(4)
+        self._compact_bar = False
 
         def btn(name: str, text: str, tip: str, sig: Signal) -> QToolButton:
             b = QToolButton()
@@ -241,13 +242,33 @@ class GcodePanel(QWidget):
         self.find.setMinimumWidth(110)
         self.find.returnPressed.connect(self._find_next)
         bar.addWidget(self.find)
-        lay.addLayout(bar)
+        # a barra não impõe largura mínima ao painel: estreito, os botões ficam só com ícones
+        self._bar_buttons = [self.open_btn, self.save_btn, self.preview_btn, self.send_btn]
+        bar_host = QWidget()
+        bar_host.setLayout(bar)
+        bar.setContentsMargins(0, 0, 0, 0)
+        bar_host.setMinimumWidth(0)
+        bar_host.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self._bar_host = bar_host
+        self._bar_full = bar_host.sizeHint().width()
+        lay.addWidget(bar_host)
         self.editor = CodeEditor()
+        self.editor.setMinimumSize(120, 40)
         lay.addWidget(self.editor, 1)
         QShortcut(QKeySequence.StandardKey.Find, self, self._focus_find,
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.editor.textChanged.connect(self._update_info)
         self.estimate_s = 0.0
+
+    def resizeEvent(self, ev) -> None:  # type: ignore[no-untyped-def]  # noqa: N802
+        super().resizeEvent(ev)
+        compact = self.width() < self._bar_full + 24
+        if compact != self._compact_bar:
+            self._compact_bar = compact
+            style = (Qt.ToolButtonStyle.ToolButtonIconOnly if compact
+                     else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            for b in self._bar_buttons:
+                b.setToolButtonStyle(style)
         self._update_info()
 
     def _focus_find(self) -> None:

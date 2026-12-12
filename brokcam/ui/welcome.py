@@ -42,6 +42,9 @@ class WelcomeView(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("Welcome")
+        # fica no mesmo QStackedWidget do desenho: o mínimo dela vira o mínimo da área central e
+        # impedia o rodapé de crescer. Com um mínimo explícito, o layout não impõe o do cartão.
+        self.setMinimumSize(240, 140)
         self.setAutoFillBackground(True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         outer = QVBoxLayout(self)

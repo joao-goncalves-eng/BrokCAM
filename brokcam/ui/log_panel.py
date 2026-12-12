@@ -77,6 +77,7 @@ class LogPanel(QWidget):
         self.view.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
         self.view.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse
                                           | Qt.TextInteractionFlag.TextSelectableByKeyboard)
+        self.view.setMinimumHeight(40)          # o painel pode ficar baixo (rodapé)
         lay.addWidget(self.view, 1)
         self.records: list[tuple[int, str, str]] = []
         self.handler = QtLogHandler()

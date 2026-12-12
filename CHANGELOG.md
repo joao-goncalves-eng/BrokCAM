@@ -7,6 +7,8 @@ usa [Versionamento Semântico](https://semver.org/lang/pt-BR/) — veja
 
 ## [Não lançado]
 
+## [0.5.0-beta.1] — 2026-12-12
+
 ### Adicionado
 - **Roland MDX-40A pelo USB (experimental).** A máquina aparece como `USB:MDX-40A` na lista de
   portas e o BrokCAM escolhe o controle certo pela porta (`brokcam/machine/hub.py`): DRO, jog,
@@ -43,6 +45,32 @@ usa [Versionamento Semântico](https://semver.org/lang/pt-BR/) — veja
 
 ### Alterado
 - Novas dependências: `pyusb` e `libusb-package` (biblioteca libusb-1.0, incluída no executável).
+
+### Corrigido
+- **Projeto que não carregava as camadas** (painel Projeto vazio) quando aberto de outra pasta — um
+  backup, outro PC ou outro usuário do Windows — porque o `.bcam` guardava só o caminho dos arquivos
+  Gerber/Excellon. Agora o projeto guarda também uma cópia das camadas já interpretadas e abre mesmo
+  sem os arquivos; o BrokCAM procura primeiro o arquivo pelo caminho relativo e pelo nome na pasta do
+  projeto. Em projetos antigos (sem a cópia) oferece **Procurar pasta…** e acha os arquivos pelo nome.
+- **Janela maximizada maior que a tela** em telas escaladas (ex.: 1920×1080 a 125 % = 1536×864): a
+  soma dos tamanhos mínimos (faixa com rótulos ~1400 px, tela de boas-vindas 330 px de altura, painel
+  G-code 580 px de largura…) passava da área útil. Os mínimos caíram para ~700×480: a faixa vira só
+  ícones quando falta espaço, a tela inicial e os painéis do rodapé (Log, G-code, Console, Ajustes $$)
+  podem encolher, e a barra do G-code fica só com ícones quando estreita.
+- **Painel de baixo travava cedo** ao arrastar para aumentar (a área de desenho não encolhia abaixo de
+  330 px): agora o rodapé cresce até sobrar ~140 px para o desenho.
+- A janela abre com um tamanho que cabe na tela atual (maximizada na 1ª vez em telas pequenas) e
+  guarda "maximizada" + o retângulo normal, no lugar de restaurar às cegas a geometria salva.
+
+### Adicionado (interface)
+- **Botão Simular alterna:** Simular → **Pausar** (⏸) → **Continuar**; no fim da simulação volta a
+  Simular e recomeça do início (Ctrl+R faz o mesmo). A barra flutuante da simulação não fica mais
+  escondida embaixo da barra de zoom.
+- **Frame mais fácil de achar:** na setinha do botão **Enviar** (grupo Saída), no menu **Máquina** e
+  pelo atalho **Ctrl+Shift+F**; abre o espaço Máquina e o diálogo do contorno (precisa estar conectado).
+- Menu **Janelas** na barra de menus (também em *Exibir*): liga/desliga qualquer painel dos dois
+  espaços. Abrir um painel da máquina estando no Preparar troca para o espaço Máquina (antes esses
+  itens ficavam desabilitados); um painel tirado da janela por um layout volta encaixado.
 
 ## [0.4.1] — 2026-12-09
 
@@ -157,7 +185,8 @@ Primeira versão publicada no GitHub.
   overrides, sonda Z, heightmap (autolevel), macros e explicação de erros e alarmes.
 - Biblioteca de ferramentas, presets, edição manual de caminhos, posicionamento e dupla face.
 
-[Não lançado]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.4.1...HEAD
+[Não lançado]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.5.0-beta.1...HEAD
+[0.5.0-beta.1]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.4.1...v0.5.0-beta.1
 [0.4.1]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/joao-goncalves-eng/BrokCAM/releases/tag/v0.3.0

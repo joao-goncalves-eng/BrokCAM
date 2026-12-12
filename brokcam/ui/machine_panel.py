@@ -612,6 +612,7 @@ class MachinePanel(QWidget):
         self.console.setMaximumBlockCount(3000)
         self.console.setFont(theme.mono_font(theme.manager().font_scale, -0.5))
         self.console.setAccessibleName("Saída do console GRBL")
+        self.console.setMinimumSize(120, 40)    # o painel pode ficar baixo/estreito no rodapé
         lay.addWidget(self.console, 1)
         row = QHBoxLayout()
         self.cmd = HistoryLineEdit()
@@ -786,6 +787,7 @@ class MachinePanel(QWidget):
         self.table.setColumnWidth(1, 90)
         self.table.setColumnWidth(2, 200)
         self.table.setAccessibleName("Configurações do GRBL")
+        self.table.setMinimumSize(160, 60)
         lay.addWidget(self.table, 1)
         self._fill_settings_table()
         return w

@@ -201,10 +201,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           versao="${GITHUB_REF_NAME#v}"
+          # vX.Y.Z-beta.N / -alpha.N / -rc.N: pré-release (não vira a "Latest" do GitHub)
+          pre=()
+          case "$versao" in *-*) pre=(--prerelease) ;; esac
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" pacotes/* --clobber
             gh release edit "$GITHUB_REF_NAME" --notes-file notas.md
           else
-            gh release create "$GITHUB_REF_NAME" pacotes/* \
+            gh release create "$GITHUB_REF_NAME" pacotes/* "${pre[@]}" \
               --title "BrokCAM $versao" --notes-file notas.md --verify-tag
           fi

@@ -46,7 +46,12 @@ def check(version: str) -> list[str]:
 
 def notes(version: str) -> str:
     corpo = changelog_section(version) or "_Sem notas no CHANGELOG._"
-    return f"""## Baixar
+    beta = ""
+    if "-" in version:
+        beta = ("> 🧪 **Versão de teste (pré-release).** Traz recursos novos ainda não validados na máquina "
+                "real. Instala por cima da versão estável (mesmas preferências); para voltar, instale a "
+                "última versão estável.\n\n")
+    return f"""{beta}## Baixar
 
 | Sistema | Arquivo | Como usar |
 |---|---|---|

@@ -6,9 +6,9 @@ import os
 import time
 from typing import Any
 
-from PySide6.QtCore import QByteArray, QSize, Qt, QTimer
+from PySide6.QtCore import QByteArray, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import (
-    QAction, QActionGroup, QCloseEvent, QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QIcon,
+    QAction, QActionGroup, QCloseEvent, QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QGuiApplication, QIcon,
     QKeySequence, QUndoStack,
 )
 from PySide6.QtWidgets import (
@@ -344,7 +344,8 @@ class MainWindow(QMainWindow):
         self.a_units.setChecked(units.display_units() == "in")
         self.a_generate = A("&Gerar caminho / G-code", self.props._primary_clicked, "play", QKeySequence("Ctrl+Return"), "Executa a ação principal do painel Propriedades")
         self.a_gen_all_gcode = A("Gerar G-code de &todos os caminhos", self.generate_all_gcode, "gcode", None, "Pós-processa todos os caminhos visíveis num único programa")
-        self.a_simulate = A("&Simular caminho", self.simulate_selected, "simulate", QKeySequence("Ctrl+R"), "Animar o caminho de ferramenta selecionado")
+        self.a_simulate = A("&Simular caminho", self.toggle_simulation, "simulate", QKeySequence("Ctrl+R"), SIM_TIPS["idle"])
+        self.a_simulate.setIconText("Simular")
         self.a_cancel = A("&Cancelar tarefa", self.cancel_task, "cancel", None, "Cancelar a operação em andamento")
         self.a_guide = A("&Guia rápido", lambda: quick_guide(self).exec(), "help", QKeySequence.StandardKey.HelpContents)
         self.a_manual = A("&Manual de opções", self.open_manual, "book", QKeySequence("Shift+F1"), "Todas as opções explicadas, com busca")
@@ -402,6 +403,10 @@ class MainWindow(QMainWindow):
         self.a_send = A("&Enviar à máquina", self.send_current_gcode, "send", None,
                         "Carregar o G-code atual no painel Máquina e mudar para o espaço de trabalho Máquina")
         self.a_send.setIconText("Enviar")
+        self.a_frame = A("&Frame (contorno da área)…", self.open_frame, "select-area", QKeySequence("Ctrl+Shift+F"),
+                         "Percorrer o retângulo da placa com a ferramenta acima do cobre e o spindle desligado, "
+                         "para conferir a posição antes de usinar (abre o espaço Máquina; precisa estar conectado)")
+        self.a_frame.setIconText("Frame")
         self.a_conn = A("&Conectar / desconectar", self.machine.toggle_connection, "plug", None,
                         "Conectar à máquina (USB ou WiFi) ou desconectar")
         self.a_conn.setIconText("Conectar")
@@ -483,14 +488,8 @@ class MainWindow(QMainWindow):
         self._build_appearance_menu(self.appearance_menu)
         m.addActions([self.a_font_up, self.a_font_down, self.a_units])
         m.addSeparator()
-        panels = m.addMenu("&Painéis")
-        for d in self.all_docks:
-            panels.addAction(d.toggleViewAction())
-        panels.addSeparator()
-        panels.addActions([self.a_tab_log, self.a_tab_gcode, self.a_tab_machine, self.a_tab_tools,
-                           self.a_tab_machine_cfg, self.a_tab_program, self.a_tab_console])
-        panels.addSeparator()
-        panels.addActions([self.a_lock_docks, self.a_reset_layout])
+        self.windows_menu = self._build_windows_menu()
+        m.addMenu(self.windows_menu)            # também em Exibir › Janelas e painéis
 
         m = mb.addMenu("&Operações")
         m.addActions(list(self.op_actions.values()))
@@ -505,16 +504,75 @@ class MainWindow(QMainWindow):
         m.addActions([self.a_conn, self.a_home, self.a_unlock])
         m.addSeparator()
         m.addAction(self.a_send)
+        m.addAction(self.a_frame)
         m.addAction(self.a_tab_machine)
         m.addAction(self.a_tab_program)
         m.addAction(self.a_tab_console)
         m.addAction(self.a_tab_tools)
         m.addAction(self.a_tab_machine_cfg)
 
+        mb.addMenu(self.windows_menu)
+
         m = mb.addMenu("Aj&uda")
         m.addActions([self.a_guide, self.a_manual, self.a_keys])
         m.addSeparator()
         m.addAction(self.a_about)
+
+    def _build_windows_menu(self) -> QMenu:
+        """Menu "Janelas": liga/desliga cada painel nos dois espaços de trabalho.
+
+        Os painéis da máquina só existem no espaço Máquina: marcar um deles estando no Preparar
+        troca para o Máquina e mostra o painel (o ``toggleViewAction`` do Qt ficava desabilitado
+        no Preparar, e parecia não haver como abrir esses painéis).
+        """
+        menu = QMenu("&Janelas", self)
+        menu.setObjectName("WindowsMenu")
+        self.dock_actions: dict[QDockWidget, QAction] = {}
+
+        def add_section(title: str, docks: tuple[QDockWidget, ...]) -> None:
+            if menu.actions():
+                menu.addSeparator()
+            head = QAction(title, self)        # cabeçalho (addSection não aparece com o QSS do tema)
+            head.setEnabled(False)
+            f = head.font()
+            f.setBold(True)
+            head.setFont(f)
+            menu.addAction(head)
+            for d in docks:
+                a = QAction(d.windowTitle(), self)
+                a.setCheckable(True)
+                a.setToolTip(f"Mostrar ou esconder o painel {d.windowTitle()}")
+                a.toggled.connect(lambda on, dock=d: self._toggle_dock(dock, on))
+                menu.addAction(a)
+                self.dock_actions[d] = a
+
+        add_section("Espaço Preparar", (self.dock_project, self.dock_props, self.dock_log, self.dock_gcode))
+        add_section("Espaço Máquina", self.machine_docks)
+        menu.addSeparator()
+        menu.addActions([self.a_lock_docks, self.a_reset_layout])
+        menu.aboutToShow.connect(self._sync_dock_actions)
+        return menu
+
+    def _sync_dock_actions(self) -> None:
+        for d, a in self.dock_actions.items():
+            a.blockSignals(True)
+            a.setChecked(d.isVisible())
+            a.blockSignals(False)
+
+    def _toggle_dock(self, dock: QDockWidget, on: bool) -> None:
+        if on:
+            self._show_dock(dock)
+        else:
+            dock.hide()
+
+    def _ensure_docked(self, dock: QDockWidget) -> None:
+        """Um painel tirado da janela por um layout (ex.: Projeto no espaço Máquina) volta para a
+        borda de costume em vez de aparecer solto num canto da tela."""
+        if dock.isFloating() or self.dockWidgetArea(dock) != Qt.DockWidgetArea.NoDockWidgetArea:
+            return
+        home = {self.dock_project: Qt.DockWidgetArea.LeftDockWidgetArea,
+                self.dock_props: Qt.DockWidgetArea.RightDockWidgetArea}
+        self.addDockWidget(home.get(dock, Qt.DockWidgetArea.BottomDockWidgetArea), dock)
 
     def _build_toolbar(self) -> None:
         """Faixa de comandos agrupada (substitui a antiga barra só de ícones)."""
@@ -561,7 +619,11 @@ class MainWindow(QMainWindow):
         gcode_menu.addSeparator()
         gcode_menu.addActions([self.a_export, self.a_save_all_gcode])
         g.add(self.a_gcode, gcode_menu)
-        g.add(self.a_send)
+        # o Frame fica na setinha do Enviar: um botão grande a mais faria a faixa perder os rótulos
+        # em telas de 1536 px (1920×1080 a 125 %)
+        send_menu = QMenu(self)
+        send_menu.addActions([self.a_send, self.a_frame])
+        g.add(self.a_send, send_menu)
 
         # seletor de espaço de trabalho à esquerda da faixa (como o "DESIGN ▾" do Fusion 360)
         self.workspace = SegmentedControl([("prepare", "Preparar", "layers"), ("machine", "Máquina", "machine")],
@@ -733,6 +795,7 @@ class MainWindow(QMainWindow):
         self.runner.progress.connect(self._on_task_progress)
         self.runner.ended.connect(self._on_task_ended)
         self.undo.cleanChanged.connect(lambda _c: self._update_actions())
+        self.canvas.simStateChanged.connect(self._on_sim_state)
         theme.on_change(self, lambda _p: self._update_units_label())
 
     # =================================================================== configurações
@@ -1033,9 +1096,9 @@ class MainWindow(QMainWindow):
     def _restore_window(self) -> None:
         win = self.settings.get("window", {}) or {}
         self._layout_restored = False
+        # a geometria é aplicada por show_initial() (já conferida contra a tela atual)
+        self._initial_geometry = initial_geometry(win)
         try:
-            if win.get("geometry"):
-                self.restoreGeometry(QByteArray.fromBase64(win["geometry"].encode()))
             if win.get("state"):
                 # layouts de versões antigas (painéis da máquina juntos no rodapé) são ignorados
                 self._layout_restored = self.restoreState(QByteArray.fromBase64(win["state"].encode()),
@@ -1048,6 +1111,30 @@ class MainWindow(QMainWindow):
         except Exception:  # noqa: BLE001
             log.warning("Não foi possível restaurar o layout da janela")
 
+
+    def show_initial(self) -> None:
+        """Mostra a janela na primeira vez com um tamanho que CABE na tela atual.
+
+        Antes a geometria salva era restaurada às cegas (``restoreGeometry``): com escala do
+        Windows (ex.: 125 % numa tela 1920×1080 = 1536×864 lógicos) e a janela maximizada, ela
+        voltava maior que a área útil, invadindo a barra de tarefas/fora da tela. Agora guardamos
+        "maximizada" + o retângulo normal, e o retângulo é limitado à área disponível.
+        """
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen is not None else QRect(0, 0, 1440, 900)
+        rect, maximized = getattr(self, "_initial_geometry", (None, None))
+        if rect is None:
+            # primeira vez: maximiza em telas pequenas/escaladas; senão 1440×900 centralizada
+            maximized = avail.width() < 1600 or avail.height() < 950
+            rect = QRect(0, 0, min(1440, avail.width()), min(900, avail.height()))
+            rect.moveCenter(avail.center())
+        rect = fit_rect(rect, avail)
+        self.setWindowState(Qt.WindowState.WindowNoState)
+        self.setGeometry(rect)
+        if maximized:
+            self.showMaximized()
+        else:
+            self.show()
 
     def reset_layout(self) -> None:
         """Recoloca os painéis do espaço de trabalho atual na posição padrão."""
@@ -1064,6 +1151,7 @@ class MainWindow(QMainWindow):
     def _show_dock(self, dock: QDockWidget) -> None:
         if dock in getattr(self, "machine_docks", ()) and getattr(self, "_workspace", "prepare") != "machine":
             self.set_workspace("machine")      # painéis de máquina só existem no espaço Máquina
+        self._ensure_docked(dock)
         dock.show()
         dock.raise_()
         if (not dock.isFloating() and self.dockWidgetArea(dock) == Qt.DockWidgetArea.BottomDockWidgetArea
@@ -1083,7 +1171,7 @@ class MainWindow(QMainWindow):
             a.setEnabled(has)
         self.a_remove.setEnabled(bool(kind))
         self.a_mirror.setEnabled(kind == "layer")
-        self.a_simulate.setEnabled(kind == "job")
+        self.a_simulate.setEnabled(kind == "job" or self.canvas.sim is not None)
         kinds = {e.kind for e in self.project.layers}
         ops = backend.operations()
         for key, a in self.op_actions.items():
@@ -1135,7 +1223,9 @@ class MainWindow(QMainWindow):
             self._ws_states = {}
         ws = getattr(self, "_workspace", "prepare")
         self._ws_states[ws] = self.saveState(LAYOUT_VERSION)
-        out: dict[str, Any] = {"geometry": b64(self.saveGeometry()),
+        ng = self.normalGeometry()
+        out: dict[str, Any] = {"normal": [ng.x(), ng.y(), ng.width(), ng.height()],
+                               "maximized": bool(self.isMaximized()),
                                "state": b64(self._ws_states.get("prepare", self._ws_states[ws])),
                                "locked": bool(self.a_lock_docks.isChecked())}
         if "machine" in self._ws_states:
@@ -1434,18 +1524,27 @@ class MainWindow(QMainWindow):
         log.info("Projeto salvo: %s", path)
         return True
 
-    def open_project(self, path: str) -> None:
-        if not self._maybe_save():
-            return
-        try:
-            data = read_project_file(path)
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "Abrir projeto", f"Não foi possível abrir {path}:\n{exc}")
-            return
+    def open_project(self, path: str, data: dict[str, Any] | None = None) -> None:
+        """Abre um ``.bcam``. Camadas cujo arquivo sumiu usam a cópia guardada no projeto; em
+        projetos antigos (sem cópia) o BrokCAM oferece procurar a pasta dos arquivos."""
+        if data is None:
+            if not self._maybe_save():
+                return
+            try:
+                data = read_project_file(path)
+            except Exception as exc:  # noqa: BLE001
+                QMessageBox.warning(self, "Abrir projeto", f"Não foi possível abrir {path}:\n{exc}")
+                return
         layers_spec = data.get("layers", [])
         jobs_spec = data.get("jobs", [])
+        missing = [ls for ls in layers_spec
+                   if not ls.get("inline") and not ls.get("embedded") and not os.path.isfile(ls.get("path", ""))]
+        # caminhos corrigidos no lugar (em ``layers_spec``); salvar grava os novos
+        relocated = bool(missing) and self._locate_missing(path, missing)
+        embedded_used: list[str] = []
 
         def work(progress: Any, cancel: Any) -> dict[str, Any]:
+            from brokcam.core.serialize import layer_from_json
             loaded: list[Any] = []
             n = max(1, len(layers_spec) + len(jobs_spec))
             for i, ls in enumerate(layers_spec):
@@ -1454,10 +1553,16 @@ class MainWindow(QMainWindow):
                 progress(i / n, f"Lendo {ls.get('name') or os.path.basename(ls.get('path', ''))}…")
                 try:
                     if ls.get("inline"):
-                        from brokcam.core.serialize import layer_from_json
                         loaded.append(layer_from_json(ls["inline"]))
                         continue
-                    loaded.append(backend.load_file(ls["path"]))
+                    p = ls.get("path", "")
+                    if (not p or not os.path.isfile(p)) and ls.get("embedded"):
+                        lay = layer_from_json(ls["embedded"])
+                        lay.source_path = p              # salvar de novo mantém o caminho de origem
+                        embedded_used.append(ls.get("name") or os.path.basename(p))
+                        loaded.append(lay)
+                        continue
+                    loaded.append(backend.load_file(p))
                 except Exception as exc:  # noqa: BLE001
                     loaded.append(exc)
             from .project import apply_transform
@@ -1530,16 +1635,51 @@ class MainWindow(QMainWindow):
             if grp is not None and data.get("post"):
                 self.settings.set_group_values(grp, grp.validate({**grp.defaults(), **data["post"]}))
             self.project.set_path(path)
-            self.project.set_modified(False)
+            self.project.set_modified(relocated)
             self.settings.add_recent(path)
             self.settings.save()
             self.welcome.set_recent(self.settings.recent)
             QTimer.singleShot(0, self.canvas.fit_all)
             log.info("Projeto aberto: %s", path)
+            if embedded_used:
+                msg = (f"{len(embedded_used)} arquivo(s) de origem não estão mais no lugar salvo; usada a cópia "
+                       "guardada no projeto: " + ", ".join(embedded_used))
+                log.warning(msg)
+                self.statusBar().showMessage(msg, 12000)
             if errors:
                 QMessageBox.warning(self, "Projeto aberto com avisos", "\n".join(errors[:12]))
 
         self._submit("Abrindo projeto", work, done)
+
+    def _locate_missing(self, path: str, missing: list[dict[str, Any]]) -> bool:
+        """Projeto antigo cujos arquivos não estão no caminho salvo: pede a pasta e procura pelo
+        nome de cada arquivo. Devolve True se achou algum (os caminhos são corrigidos no lugar)."""
+        from .project import find_layer_file
+        names = "\n".join(f"• {os.path.basename(ls.get('path', '') or ls.get('relpath', '') or '?')}"
+                          for ls in missing[:8])
+        more = f"\n… e mais {len(missing) - 8}" if len(missing) > 8 else ""
+        box = QMessageBox(QMessageBox.Icon.Warning, "Arquivos do projeto não encontrados",
+                          f"Estes arquivos não estão mais no lugar em que o projeto foi salvo:\n\n{names}{more}"
+                          "\n\nIndique a pasta onde eles estão agora (o BrokCAM procura pelo nome, também nas "
+                          "subpastas). Ao salvar, o projeto passa a guardar uma cópia das camadas e abre "
+                          "mesmo sem os arquivos.",
+                          QMessageBox.StandardButton.Open | QMessageBox.StandardButton.Ignore, self)
+        box.button(QMessageBox.StandardButton.Open).setText("Procurar pasta…")
+        box.button(QMessageBox.StandardButton.Ignore).setText("Abrir sem eles")
+        if box.exec() != QMessageBox.StandardButton.Open:
+            return False
+        folder = QFileDialog.getExistingDirectory(self, "Pasta dos arquivos do projeto",
+                                                  os.path.dirname(os.path.abspath(path)))
+        if not folder:
+            return False
+        found = 0
+        for ls in missing:
+            f = find_layer_file(ls, [folder], depth=3)
+            if f:
+                ls["path"] = f
+                found += 1
+        self.statusBar().showMessage(f"{found} de {len(missing)} arquivo(s) encontrados em {folder}", 8000)
+        return found > 0
 
     # =================================================================== tarefas
     def _submit(self, title: str, fn: Any, on_done: Any, show_in_props: bool = False) -> Task:
@@ -1938,6 +2078,42 @@ class MainWindow(QMainWindow):
         log.info("Programa “%s” carregado na aba Máquina", name)
 
     # ------------------------------------------------------------------ simulação
+    def toggle_simulation(self) -> None:
+        """Simular → Pausar → Continuar (o mesmo botão). Com outro caminho selecionado, simula ele."""
+        c = self.canvas
+        kind, id_ = self.project_panel.current()
+        if c.sim is not None and (kind != "job" or id_ in c.sim_keys):
+            c.sim_toggle()                  # pausa / continua (no fim, recomeça do início)
+            return
+        self.simulate_selected()
+
+    def _on_sim_state(self, active: bool, running: bool) -> None:
+        """Atualiza o botão da faixa: ▶ Simular · ⏸ Pausar · ▶ Continuar."""
+        c = self.canvas
+        finished = active and c.sim is not None and c.sim_t >= c.sim.total
+        if active and running:
+            key, text, ic = "running", "Pausar", "pause"
+        elif active and not finished:
+            key, text, ic = "paused", "Continuar", "play"
+        else:
+            key, text, ic = "idle", "Simular", "simulate"
+        a = self.a_simulate
+        a.setText({"running": "&Pausar simulação", "paused": "&Continuar simulação"}.get(key, "&Simular caminho"))
+        a.setIconText(text)
+        a.setIcon(icon(ic))
+        a.setToolTip(SIM_TIPS[key])
+        self._update_actions()
+
+    def open_frame(self) -> None:
+        """Atalho da faixa/menu para o Frame do painel Controle e jog."""
+        self.set_workspace("machine")
+        self._show_dock(self.dock_jog)
+        if not self.machine.connected:
+            QMessageBox.information(self, "Frame", "Conecte-se à máquina primeiro (painel Máquina › Conectar). "
+                                    "O Frame fica no painel Controle e jog e no grupo Saída da faixa.")
+            return
+        self.machine.run_frame()
+
     def simulate_selected(self) -> None:
         kind, id_ = self.project_panel.current()
         if kind == "job":
@@ -2735,3 +2911,49 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Envio do programa encerrado.", 5000)
 
 
+#: dicas do botão Simular conforme o estado da simulação
+SIM_TIPS = {
+    "idle": "Animar o caminho de ferramenta selecionado (clique de novo para pausar)",
+    "running": "Pausar a simulação (clique de novo para continuar; Esc ou ✕ na barra encerra)",
+    "paused": "Continuar a simulação de onde parou (o ↺ da barra recomeça do início)",
+}
+
+# =========================================================================== geometria da janela
+def initial_geometry(win: dict[str, Any]) -> tuple[QRect | None, bool | None]:
+    """(retângulo normal, maximizada) salvos. Lê o formato novo (``normal``/``maximized``) e o
+    antigo (``geometry`` = ``QWidget.saveGeometry`` em base64, versão 3)."""
+    n = win.get("normal")
+    if isinstance(n, (list, tuple)) and len(n) == 4:
+        try:
+            return QRect(*(int(v) for v in n)), bool(win.get("maximized", False))
+        except (TypeError, ValueError):
+            pass
+    g = win.get("geometry")
+    if g:
+        import base64
+        import struct
+        try:
+            b = base64.b64decode(g)
+            if len(b) >= 46 and struct.unpack(">I", b[:4])[0] == 0x1D9D0CB:
+                left, top, right, bottom = struct.unpack(">4i", b[24:40])        # normalGeometry
+                return QRect(left, top, right - left + 1, bottom - top + 1), bool(b[44])
+        except (ValueError, struct.error):
+            pass
+    return None, None
+
+
+def fit_rect(rect: QRect, avail: QRect, margin: int = 0) -> QRect:
+    """``rect`` limitado ao tamanho de ``avail`` e movido para dentro dela."""
+    r = QRect(rect)
+    w = max(400, min(r.width(), avail.width() - 2 * margin))
+    h = max(300, min(r.height(), avail.height() - 2 * margin))
+    r.setSize(QSize(w, h))
+    if r.right() > avail.right():
+        r.moveRight(avail.right())
+    if r.bottom() > avail.bottom():
+        r.moveBottom(avail.bottom())
+    if r.left() < avail.left():
+        r.moveLeft(avail.left())
+    if r.top() < avail.top():
+        r.moveTop(avail.top())
+    return r

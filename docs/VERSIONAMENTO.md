@@ -11,6 +11,13 @@
 Enquanto estiver em `0.x`, o software é considerado em desenvolvimento. A **1.0.0** fica reservada
 para quando o fluxo completo for validado cortando placas reais na máquina.
 
+### Versões de teste (beta / alpha / rc)
+
+Para testar recursos novos antes de lançar, use um sufixo SemVer: `0.5.0-beta.1`, `0.5.0-beta.2`,
+… e depois `0.5.0`. A tag `v0.5.0-beta.1` gera os mesmos pacotes, mas a release é publicada como
+**pré-release** (não vira a "Latest" do GitHub). O instalador do Windows usa só a parte numérica
+(`0.5.0`) nos metadados do `.exe`, porque o Windows não aceita letras ali.
+
 ## Onde a versão mora
 
 Fonte única: `brokcam/__init__.py` → `__version__ = "X.Y.Z"`.

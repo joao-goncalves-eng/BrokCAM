@@ -12,6 +12,8 @@
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
+; Parte numérica da versão (sem "-beta.1" etc.): VersionInfoVersion só aceita números
+#define AppVersionNum Copy(AppVersion, 1, Pos("-", AppVersion + "-") - 1)
 #ifndef SourceDir
   #define SourceDir "..\dist\BrokCAM"
 #endif
@@ -31,7 +33,7 @@ AppPublisherURL={#AppUrl}
 AppSupportURL={#AppUrl}/issues
 AppUpdatesURL={#AppUrl}/releases
 AppComments=CAM para fabricar PCBs em fresadoras e lasers GRBL
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#AppVersionNum}
 VersionInfoDescription=Instalador do BrokCAM
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}

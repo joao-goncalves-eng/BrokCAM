@@ -167,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     from brokcam.ui.main_window import MainWindow
     from brokcam.ui.settings import AppSettings
     win = MainWindow(AppSettings())
-    win.show()
+    win.show_initial()
     if smoke:
         return _smoke_test(app, win)
     files = [a for a in argv[1:] if os.path.exists(a)]
