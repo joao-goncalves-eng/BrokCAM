@@ -7,6 +7,11 @@ usa [Versionamento Semântico](https://semver.org/lang/pt-BR/) — veja
 
 ## [Não lançado]
 
+## [0.5.1] — 2026-12-16
+
+Quem tem a 0.5.0 precisa instalar esta versão uma vez à mão; daqui em diante o BrokCAM avisa e se
+atualiza sozinho.
+
 ### Adicionado
 - **Atualização automática.** Ao abrir, o BrokCAM consulta as releases do GitHub em segundo plano e,
   se houver versão mais nova, mostra as novidades e oferece *Atualizar agora*: baixa o instalador,
@@ -217,7 +222,8 @@ Primeira versão publicada no GitHub.
   overrides, sonda Z, heightmap (autolevel), macros e explicação de erros e alarmes.
 - Biblioteca de ferramentas, presets, edição manual de caminhos, posicionamento e dupla face.
 
-[Não lançado]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.5.0...HEAD
+[Não lançado]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.5.0-beta.1...v0.5.0
 [0.5.0-beta.1]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.4.1...v0.5.0-beta.1
 [0.4.1]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.4.0...v0.4.1
