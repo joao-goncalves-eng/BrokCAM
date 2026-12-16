@@ -7,6 +7,16 @@ usa [Versionamento Semântico](https://semver.org/lang/pt-BR/) — veja
 
 ## [Não lançado]
 
+### Adicionado
+- **Atualização automática.** Ao abrir, o BrokCAM consulta as releases do GitHub em segundo plano e,
+  se houver versão mais nova, mostra as novidades e oferece *Atualizar agora*: baixa o instalador,
+  confere o SHA-256 com o `SHA256SUMS.txt` da release, fecha, instala em silêncio e reabre o
+  programa (`/RELAUNCH=1` no instalador). Na versão portátil, no Linux ou pelo código-fonte, abre a
+  página da versão. *Ajuda › Procurar atualizações…* faz a consulta à mão; *Preferências ›
+  Atualizações* liga/desliga a consulta ao abrir e as versões beta; *Pular esta versão* para de
+  avisar sobre aquela versão. Lógica em `brokcam/update.py` (sem Qt), interface em
+  `brokcam/ui/updater.py`.
+
 ## [0.5.0] — 2026-12-16
 
 Primeira versão estável da série 0.5: tudo o que veio na 0.5.0-beta.1 (Roland MDX-40A pelo USB,

@@ -101,6 +101,14 @@ Root: HKA; Subkey: "Software\Classes\BrokCAM.Projeto\shell\open\command"; ValueT
 ; o script pede o UAC sozinho e grava um log em %TEMP%\brokcam-driver-mdx.log
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\_internal\tools\instalar_driver_mdx.ps1"" -Silencioso"; StatusMsg: "{cm:MdxDriverRun}"; Flags: runhidden waituntilterminated; Tasks: mdxdriver
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; atualização automática (o BrokCAM roda o instalador com /SILENT /RELAUNCH=1): reabre o programa no fim
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: ShouldRelaunch
+
+[Code]
+function ShouldRelaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
 
 [UninstallRun]
 ; devolve a MDX-40A ao driver de impressora do Windows (VPanel) se o driver foi instalado por aqui

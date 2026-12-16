@@ -42,6 +42,7 @@ from .project_panel import ProjectPanel
 from .ribbon import Ribbon, SegmentedControl
 from .settings import UI_GROUP, AppSettings
 from .tool_library import ToolLibraryDialog, library
+from .updater import Updater
 from .welcome import WelcomeView, example_files
 from .wizard import FILE_FILTER, PcbWizard, WizardFile, WizardResult
 from .workers import Task, TaskRunner
@@ -352,6 +353,9 @@ class MainWindow(QMainWindow):
         self.a_manual = A("&Manual de opções", self.open_manual, "book", QKeySequence("Shift+F1"), "Todas as opções explicadas, com busca")
         self.a_keys = A("&Atalhos de teclado", lambda: ShortcutsDialog(self).exec(), "keyboard")
         self.a_about = A("&Sobre o BrokCAM", lambda: AboutDialog(self).exec(), "info")
+        self.updater = Updater(self)
+        self.a_updates = A("Procurar &atualizações…", lambda: self.updater.check(manual=True), "refresh", None,
+                           "Confere no GitHub se existe uma versão mais nova do BrokCAM e oferece instalar")
         self.a_tab_log = A("Log", lambda: self._show_dock(self.dock_log), "log", QKeySequence("Ctrl+1"))
         self.a_tab_gcode = A("G-code", lambda: self._show_dock(self.dock_gcode), "gcode", QKeySequence("Ctrl+2"))
         self.a_tab_machine = A("Máquina", lambda: self._show_dock(self.dock_machine), "machine", QKeySequence("Ctrl+3"))
@@ -517,6 +521,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("Aj&uda")
         m.addActions([self.a_guide, self.a_manual, self.a_keys])
         m.addSeparator()
+        m.addAction(self.a_updates)
         m.addAction(self.a_about)
 
     def _build_windows_menu(self) -> QMenu:
@@ -1217,6 +1222,7 @@ class MainWindow(QMainWindow):
         self.settings.save()
         self.log_panel.uninstall()
         ev.accept()
+        self.updater.launch_pending()
 
     def _window_layout_settings(self) -> dict[str, Any]:
         """Geometria + layout de cada espaço de trabalho (o Máquina é lembrado à parte)."""

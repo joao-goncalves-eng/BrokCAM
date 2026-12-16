@@ -174,6 +174,8 @@ def main(argv: list[str] | None = None) -> int:
     if files:
         win.open_files(files)
     log.info("BrokCAM iniciado")
+    from PySide6.QtCore import QTimer
+    QTimer.singleShot(4000, win.updater.check_on_start)    # procura versão nova sem atrasar a abertura
     return int(app.exec())
 
 

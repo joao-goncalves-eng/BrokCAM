@@ -167,6 +167,11 @@ UI (`brokcam/ui/`):
   nome original e é o que vai para o `.bcam`. `Project._compute_job_names()` renumera em
   add/remove/jobChanged/jobGeometryChanged e emite `jobNamesChanged`; use `jobs_in_order()` para
   a ordem de usinagem (árvore, Programa completo, Salvar G-codes com o arquivo `00` do Frame).
+- **Atualização automática** (`update.py` + `ui/updater.py`): consulta `api.github.com` 4 s depois de
+  abrir (`app.main`, não roda em testes/`--smoke-test`; `BROKCAM_NO_UPDATE_CHECK=1` desliga). Só
+  instala sozinho quando há `unins*.exe` ao lado do executável (instalado pelo Inno Setup); confere o
+  SHA-256 e roda o instalador ao fechar a janela (`Updater.launch_pending`). Os nomes dos assets da
+  release (`-windows-x64-instalador.exe`, `SHA256SUMS.txt`) não podem mudar sem ajustar `pick_asset`.
 - **Troca de ferramenta no G-code:** identidade = (número, diâmetro, formato). Nunca só pelo número
   (isolamento T1 V-bit → furação T1 broca precisa pausar).
 - **Fresa em V = Z automático e travado:** com `tool_shape="vbit"` (sem laser) o usuário informa a
