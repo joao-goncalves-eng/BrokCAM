@@ -51,8 +51,12 @@ fluxo do FlatCAM com outra proposta:
 - **Biblioteca de ferramentas** e **presets** com os dados de corte que funcionam na sua máquina.
 - **Edição manual de caminhos**: excluir, apagar trecho, inverter sentido, reotimizar a ordem.
 - Desfazer/refazer em tudo que altera o projeto.
+- **Nomes padronizados**: caminhos e arquivos numerados na ordem de usinagem
+  (`00_teste-borda`, `01_isolamento_fresa0-1mm`, `02_furo_broca0-9mm`… `NN_recorte_…`), com padrão
+  configurável.
 - **Interface no estilo CAD** (Fusion 360 / Inventor): temas Claro, Escuro, Grafite, Azul-aço,
-  Meia-noite e Alto contraste, cor de destaque à escolha (inclusive personalizada), fundo em
+  Meia-noite, FIAP (fúcsia e grafite), FIAP claro, Floresta, Oceano, Nebulosa, Areia e Alto
+  contraste, cor de destaque à escolha (inclusive personalizada), fundo em
   degradê, ícones coloridos, cantos e densidade ajustáveis — tudo com contraste AA.
 
 ### Gerar
@@ -70,7 +74,7 @@ fluxo do FlatCAM com outra proposta:
 - **Assistente de configuração da máquina**: testa ao vivo fins de curso, direção dos eixos e
   homing, faz cópia de segurança do `$$` e diz onde está o erro.
 - Edição explicada de todas as configurações `$$` e das estendidas do **Grbl_Esp32 / MKS DLC32**.
-- **Roland MDX-40A** pelo USB (experimental): basta escolher a porta `USB:MDX-40A` — o BrokCAM
+- **Roland MDX-40A** pelo USB (testada cortando placa real): basta escolher a porta `USB:MDX-40A` — o BrokCAM
   troca o controle sozinho, converte o programa para o NC Code da Roland, divide nas trocas de
   ferramenta e usa o sensor Z0 da máquina. O driver WinUSB (que já vem no Windows) é instalado
   pelo próprio BrokCAM — veja [docs/INSTALACAO.md](docs/INSTALACAO.md#roland-mdx-40a-usb-driver-winusb).

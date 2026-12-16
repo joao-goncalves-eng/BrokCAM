@@ -7,6 +7,28 @@ usa [Versionamento Semântico](https://semver.org/lang/pt-BR/) — veja
 
 ## [Não lançado]
 
+## [0.5.0] — 2026-12-16
+
+Primeira versão estável da série 0.5: tudo o que veio na 0.5.0-beta.1 (Roland MDX-40A pelo USB,
+Frame, Parar como no VPanel, driver WinUSB) mais os itens abaixo. O fluxo completo foi conferido
+cortando uma placa real numa MDX-40A.
+
+### Adicionado
+- **Nomes padronizados dos caminhos e G-codes** (`brokcam/gcode/naming.py`). Cada caminho recebe
+  um número na ordem de usinagem — isolamento, limpeza, furos do menor para o maior, outros e o
+  recorte por último — e um nome montado por um padrão configurável (padrão
+  `{n}_{op}_{ferramenta}`, ex.: `03_furo_broca0,9mm`). O nome aparece na árvore do projeto, a
+  árvore e o *Programa completo* seguem essa ordem e *Salvar G-codes…* grava os arquivos com esses
+  nomes (`03_furo_broca0-9mm.nc`). Ao salvar o projeto inteiro, grava também `00_teste-borda.nc`,
+  o contorno da área com a ferramenta acima da placa. Tudo em *Preferências › Nomes dos caminhos e
+  G-codes* (campos `{n}`, `{op}`, `{ferramenta}`, `{diametro}`, `{camada}`, `{projeto}`, palavra de
+  cada operação, furar antes de isolar, arquivo 00). Os nomes são derivados: o `.bcam` continua
+  guardando o nome original e desligar a opção volta aos nomes antigos.
+- **Temas novos:** *FIAP* (grafite quase preto com destaque fúcsia) e *FIAP claro*, *Floresta*
+  (verde), *Oceano* (turquesa), *Nebulosa* (roxo) e *Areia* (claro de tom quente), em
+  *Exibir › Aparência* e nas Preferências. Novas cores de destaque: Fúcsia (FIAP), Turquesa,
+  Lima e Coral. Todos com contraste AA (4,5:1) em todo texto, como os temas que já existiam.
+
 ## [0.5.0-beta.1] — 2026-12-12
 
 ### Adicionado
@@ -185,7 +207,8 @@ Primeira versão publicada no GitHub.
   overrides, sonda Z, heightmap (autolevel), macros e explicação de erros e alarmes.
 - Biblioteca de ferramentas, presets, edição manual de caminhos, posicionamento e dupla face.
 
-[Não lançado]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.5.0-beta.1...HEAD
+[Não lançado]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.5.0-beta.1...v0.5.0
 [0.5.0-beta.1]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.4.1...v0.5.0-beta.1
 [0.4.1]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/joao-goncalves-eng/BrokCAM/compare/v0.3.0...v0.4.0
