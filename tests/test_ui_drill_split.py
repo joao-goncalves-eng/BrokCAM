@@ -106,8 +106,9 @@ def test_per_bit_generates_n_jobs_and_ctrl_z_removes_all(win, tmp_path):
     win.props.form.set_values(vals)
     win.props._primary_clicked()
     assert wait_until(lambda: len(win.project.jobs) == 4 and not win.runner.busy())
-    names = [j.name for j in win.project.jobs]
+    names = [j.job.name for j in win.project.jobs]          # nome original (o que vai para o .bcam)
     assert names[0] == "Furação Ø0,6 mm (T1 · 6 furos)" and names[-1] == "Furação Ø1 mm (T4 · 9 furos)"
+    assert [j.name for j in win.project.jobs][0] == "01_furo_broca0,6mm"   # nome padronizado (árvore)
     tree_jobs = [k for k in win.project_panel.selected_items() if k[0] == "job"]
     assert tree_jobs == [("job", win.project.jobs[0].id)]
     # inspetor do job: tabela de brocas com 1 linha
@@ -151,7 +152,7 @@ def test_generate_only_this_diameter_button(win):
     btn.click()
     assert wait_until(lambda: len(win.project.jobs) == 1 and not win.runner.busy())
     j = win.project.jobs[0]
-    assert j.name == "Furação Ø0,8 mm (T2 · 7 furos)" and j.job.stats()["holes"] == 7
+    assert j.job.name == "Furação Ø0,8 mm (T2 · 7 furos)" and j.job.stats()["holes"] == 7
     # pontual: não altera o padrão salvo do formulário
     from brokcam.cam.drilling import DRILLING
     assert win.settings.group_values(DRILLING).get("tool_select", "") == ""
@@ -186,7 +187,7 @@ def test_mapped_diameter_shows_bit_and_generates_it(win):
     assert wait_until(lambda: len(win.project.jobs) == 1 and not win.runner.busy())
     j = win.project.jobs[0]
     assert j.job.ops[0].tool.diameter == 0.8 and j.job.stats()["holes"] == 6
-    assert j.name == "Furação broca Ø0,8 mm (furos Ø0,6 · T1 · 6 furos)"
+    assert j.job.name == "Furação broca Ø0,8 mm (furos Ø0,6 · T1 · 6 furos)"
 
 
 def test_per_bit_button_and_unique_names(win):
@@ -204,7 +205,7 @@ def test_per_bit_button_and_unique_names(win):
     wait(20)
     win.props.drill_only_btn.click()
     assert wait_until(lambda: len(win.project.jobs) == 5 and not win.runner.busy())
-    assert win.project.jobs[-1].name == "Furação Ø0,8 mm (T2 · 7 furos) (2)"
+    assert win.project.jobs[-1].job.name == "Furação Ø0,8 mm (T2 · 7 furos) (2)"
     # inspetor do job de furação: sem "comprimento de corte", com nº de brocas
     from PySide6.QtWidgets import QLabel
     win.project_panel.select("job", win.project.jobs[0].id)
@@ -230,7 +231,7 @@ def test_save_all_gcode_to_folder(win, tmp_path, monkeypatch):
     assert wait_until(lambda: len(win.project.jobs) == 4 and not win.runner.busy())
     out = tmp_path / "sd"
     out.mkdir()
-    (out / "Furacao_0-6mm_T1_6_furos.nc").write_text("antigo")
+    (out / "01_furo_broca0-6mm.nc").write_text("antigo")
     monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a, **k: str(out))
     asked = []
 
@@ -241,12 +242,15 @@ def test_save_all_gcode_to_folder(win, tmp_path, monkeypatch):
     win.project_panel.select_many([("job", j.id) for j in win.project.jobs])
     wait(20)
     win.a_save_all_gcode.trigger()
-    assert wait_until(lambda: not win.runner.busy() and len(list(out.glob("*.nc"))) == 5)
+    # 4 furações numeradas na ordem (menor broca primeiro) + 00 (teste de borda) + o arquivo antigo
+    assert wait_until(lambda: not win.runner.busy() and len(list(out.glob("*.nc"))) == 6)
     names = sorted(p.name for p in out.glob("*.nc"))
-    assert "Furacao_0-6mm_T1_6_furos_2.nc" in names and "Furacao_1mm_T4_9_furos.nc" in names
-    assert (out / "Furacao_0-6mm_T1_6_furos.nc").read_text() == "antigo"   # não sobrescreveu
+    assert names[0] == "00_teste-borda.nc" and "01_furo_broca0-6mm_2.nc" in names
+    assert names[-1] == "04_furo_broca1mm.nc"
+    assert (out / "01_furo_broca0-6mm.nc").read_text() == "antigo"   # não sobrescreveu
     assert asked and all(n.isascii() for n in names)
-    txt = (out / "Furacao_0-8mm_T2_7_furos.nc").read_text()
+    assert "G1" in (out / "00_teste-borda.nc").read_text() and "M3" not in (out / "00_teste-borda.nc").read_text()
+    txt = next(out.glob("0[2-3]_furo_broca0-8mm.nc")).read_text()
     assert "G0" in txt and "M0" not in txt.split()
     assert all(j.job.gcode for j in win.project.jobs)
 

@@ -412,11 +412,20 @@ class ReviewPage(QWizardPage):
         if not folder:
             return
         written = []
-        for i, (_idx, job) in enumerate(res.jobs, 1):
+        from brokcam.gcode.naming import NAMING_GROUP, plan_names
+        from .main_window import safe_gcode_filename
+        naming = self.wiz.settings.group_values(NAMING_GROUP)
+        jobs = [job for _idx, job in res.jobs]
+        if naming.get("enabled", True):
+            plan = plan_names(jobs, naming)
+            by_id = {j.id: j for j in jobs}
+            items = [(n.name, by_id[n.job_id]) for n in plan]
+        else:
+            items = [(f"{i:02d}_{job.name}", job) for i, job in enumerate(jobs, 1)]
+        for i, (fname, job) in enumerate(items, 1):
             if not job.gcode:
                 continue
-            safe = "".join(ch if ch.isalnum() or ch in "-_ " else "_" for ch in job.name).strip() or f"job{i}"
-            path = os.path.join(folder, f"{i:02d}_{safe}.nc")
+            path = os.path.join(folder, safe_gcode_filename(fname) + ".nc")
             with open(path, "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(job.gcode)
             written.append(os.path.basename(path))

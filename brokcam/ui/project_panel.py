@@ -378,6 +378,35 @@ class ProjectPanel(QWidget):
         self.update_job(j)
         self._update_count()
 
+    def order_items(self, cat: str, kind: str, ids: list[int]) -> None:
+        """Reordena os itens ``kind`` da categoria ``cat`` na ordem de ``ids`` (numeração de
+        usinagem). Mantém seleção, item atual e expansão; não emite seleção."""
+        parent = self.cats.get(cat)
+        if parent is None:
+            return
+        want = [it for i in ids if (it := self.items.get((kind, i))) is not None and it.parent() is parent]
+        have = [parent.child(k) for k in range(parent.childCount())]
+        if [it for it in have if it in want] == want:
+            return
+        cur = self.tree.currentItem()
+        sel = self.tree.selectedItems()
+        expanded = {id(it): it.isExpanded() for it in want}
+        self._updating = True
+        self.tree.blockSignals(True)
+        try:
+            for it in want:
+                parent.removeChild(it)
+            for it in want:
+                parent.addChild(it)
+                it.setExpanded(expanded.get(id(it), False))
+            if cur is not None:
+                self.tree.setCurrentItem(cur)
+            for it in sel:
+                it.setSelected(True)
+        finally:
+            self.tree.blockSignals(False)
+            self._updating = False
+
     def upsert_gcode(self, kind: str, id_: int, name: str, sub: str, visible: bool) -> None:
         """Cria/atualiza uma entrada na categoria G-code (``kind`` "gcode" = de um caminho,
         "program" = programa completo ou arquivo aberto)."""

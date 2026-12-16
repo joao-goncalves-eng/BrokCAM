@@ -240,6 +240,8 @@ class JobEntry:
     visible: bool = True
     color: str = ""
     estimate_s: float = 0.0
+    display_name: str = ""     # nome padronizado ("03_furo_broca0,9mm"); vazio = nome original
+    number: int = 0            # posição na ordem de usinagem (01, 02…); 0 = sem numeração
 
     @property
     def id(self) -> int:
@@ -247,7 +249,7 @@ class JobEntry:
 
     @property
     def name(self) -> str:
-        return self.job.name
+        return self.display_name or self.job.name
 
 
 # =========================================================================== projeto
@@ -263,6 +265,7 @@ class Project(QObject):
     jobGeometryChanged = Signal(object)   # JobEntry (caminhos editados/movidos)
     cleared = Signal()
     groupsChanged = Signal()
+    jobNamesChanged = Signal()         # numeração/nomes padronizados dos caminhos mudaram
     modifiedChanged = Signal(bool)
     pathChanged = Signal(str)
 
@@ -275,6 +278,9 @@ class Project(QObject):
         self.post_settings: dict[str, Any] = {}
         self.groups: dict[int, str] = {}     # id → nome ("Placa 1")
         self._next_group = 1
+        self.naming: dict[str, Any] | None = None   # valores de NAMING_GROUP (None = desligado)
+        self.jobChanged.connect(lambda _j: self.renumber_jobs())
+        self.jobGeometryChanged.connect(lambda _j: self.renumber_jobs())
 
     # ------------------------------------------------------------------ grupos
     def new_group_id(self) -> int:
@@ -336,6 +342,8 @@ class Project(QObject):
 
     def set_path(self, path: str) -> None:
         self.path = path
+        if self.naming and "{projeto}" in str(self.naming.get("pattern", "")):
+            self.renumber_jobs()
         self.pathChanged.emit(path)
 
     def is_empty(self) -> bool:
@@ -415,7 +423,10 @@ class Project(QObject):
             self.jobs.append(entry)
         else:
             self.jobs.insert(max(0, index), entry)
+        changed = self._compute_job_names()
         self.jobAdded.emit(entry)
+        if changed - {entry.id}:
+            self.jobNamesChanged.emit()
         self.set_modified()
         return entry
 
@@ -423,10 +434,53 @@ class Project(QObject):
         for i, j in enumerate(self.jobs):
             if j.id == job_id:
                 del self.jobs[i]
+                changed = self._compute_job_names()
                 self.jobRemoved.emit(job_id)
+                if changed:
+                    self.jobNamesChanged.emit()
                 self.set_modified()
                 return i, j
         return None
+
+    # ------------------------------------------------------------------ nomes padronizados
+    def project_name(self) -> str:
+        return os.path.splitext(os.path.basename(self.path))[0] if self.path else ""
+
+    def set_naming(self, values: dict[str, Any] | None) -> None:
+        """Liga/desliga e configura a numeração dos caminhos (valores de ``NAMING_GROUP``)."""
+        self.naming = dict(values) if values and values.get("enabled", True) else None
+        self.renumber_jobs()
+
+    def renumber_jobs(self) -> None:
+        """Recalcula número e nome de todos os caminhos; avisa a interface se algo mudou."""
+        if self._compute_job_names():
+            self.jobNamesChanged.emit()
+
+    def _compute_job_names(self) -> set[int]:
+        """Atualiza ``display_name``/``number`` dos jobs. Devolve os ids que mudaram.
+
+        Os nomes são derivados (não ficam no ``.bcam`` nem no desfazer): o arquivo guarda o
+        nome original e a numeração é refeita ao abrir, gerar ou remover caminhos.
+        """
+        plan: dict[int, tuple[int, str]] = {}
+        if self.naming is not None and self.jobs:
+            from brokcam.gcode.naming import plan_names
+            names = {e.id: e.name for e in self.layers}
+            for nj in plan_names([j.job for j in self.jobs], self.naming, names, self.project_name()):
+                plan[nj.job_id] = (nj.number, nj.name)
+        changed: set[int] = set()
+        for j in self.jobs:
+            num, name = plan.get(j.id, (0, ""))
+            if (num, name) != (j.number, j.display_name):
+                j.number, j.display_name = num, name
+                changed.add(j.id)
+        return changed
+
+    def jobs_in_order(self, jobs: Iterable[JobEntry] | None = None) -> list[JobEntry]:
+        """Jobs na ordem de usinagem (pelo número); sem numeração, na ordem do projeto."""
+        lst = list(self.jobs if jobs is None else jobs)
+        pos = {j.id: i for i, j in enumerate(self.jobs)}
+        return sorted(lst, key=lambda j: (j.number or 10 ** 6, pos.get(j.id, 0)))
 
     def set_job_visible(self, job_id: int, visible: bool) -> None:
         j = self.job(job_id)

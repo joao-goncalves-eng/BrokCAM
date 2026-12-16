@@ -5,7 +5,8 @@ moldura, cantos discretos, faixa de comandos com grupos, área de trabalho em de
 
 O tema final é a combinação de:
 
-* **base** (:data:`BASES`): ``escuro``, ``claro``, ``grafite``, ``azul-aço``, ``meia-noite``
+* **base** (:data:`BASES`): ``escuro``, ``claro``, ``grafite``, ``azul-aço``, ``meia-noite``,
+  ``fiap`` (fúcsia sobre grafite), ``fiap claro``, ``floresta``, ``oceano``, ``nebulosa``, ``areia``
   — ou ``alto contraste``, que tem prioridade e ignora as outras escolhas de cor;
 * **cor de destaque** (:data:`ACCENTS` ou uma cor ``#rrggbb`` qualquer). Botões principais,
   seleção, foco e links são DERIVADOS dela por :func:`derive_palette`, sempre ajustados para
@@ -195,6 +196,96 @@ MIDNIGHT = Palette(
     ribbon="#142038", header="#0f182b", canvas_top="#21345b", canvas_bottom="#0a111f",
 )
 
+FIAP = Palette(
+    name="fiap", label="FIAP (fúcsia e grafite)", dark=True,
+    window="#121214", surface="#1b1b1f", surface_alt="#232328", elevated="#2a2a30",
+    hover="#33333a", border="#2f2f36", border_strong="#4b4b55",
+    text="#f2f2f5", text_muted="#acacb6", text_disabled="#6c6c76",
+    accent="#d8114f", accent_hover="#c50f48", accent_text="#ffffff",
+    selection="#4d1530", selection_text="#ffffff", focus="#ff4f8b",
+    danger="#ff6b6b", warning="#f2b84b", success="#4cc38a", info="#62b0ff",
+    canvas_bg="#1f1f24", grid_minor="#27272d", grid_major="#34343c",
+    axis_x="#ff4f6d", axis_y="#46c26f",
+    cut="#38d0e8", rapid="#b98cff", done="#ffd24a", tool="#ffffff", measure="#ffd24a",
+    highlight_line="#3a1629",
+    accent_fg="#ff4f8b", ribbon="#1e1e22", header="#161619", canvas_top="#35353d", canvas_bottom="#131316",
+)
+
+FIAP_LIGHT = Palette(
+    name="fiap claro", label="FIAP claro", dark=False,
+    window="#e4e4e8", surface="#f6f6f8", surface_alt="#ffffff", elevated="#ffffff",
+    hover="#ececf0", border="#d6d6dc", border_strong="#b3b3bc",
+    text="#1c1c21", text_muted="#55555f", text_disabled="#9c9ca6",
+    accent="#c80f4c", accent_hover="#ad0d42", accent_text="#ffffff",
+    selection="#fad2e0", selection_text="#3a0a1c", focus="#c80f4c",
+    danger="#b71c1c", warning="#8a5800", success="#1b7f4b", info="#1565c0",
+    canvas_bg="#f1f1f4", grid_minor="#e6e6eb", grid_major="#d2d2d9",
+    axis_x="#d32f2f", axis_y="#2e7d32",
+    cut="#0b7fa8", rapid="#7c3aed", done="#d97706", tool="#111111", measure="#c2410c",
+    highlight_line="#fde7ef",
+    accent_fg="#b80d45", ribbon="#fbfbfc", header="#ececf0", canvas_top="#ffffff", canvas_bottom="#d9d9e0",
+)
+
+FOREST = Palette(
+    name="floresta", label="Floresta", dark=True,
+    window="#0f1612", surface="#16201a", surface_alt="#1d2a22", elevated="#223128",
+    hover="#2a3b31", border="#263429", border_strong="#3d5244",
+    text="#e8f1ea", text_muted="#a4b8aa", text_disabled="#65786b",
+    accent="#2fbf71", accent_hover="#45cc83", accent_text="#06140c",
+    selection="#1f4a33", selection_text="#ffffff", focus="#5fdc98",
+    danger="#ff7070", warning="#f2c14e", success="#5fdc98", info="#6cb8ff",
+    canvas_bg="#18231c", grid_minor="#1f2c24", grid_major="#2b3b31",
+    axis_x="#ff5f56", axis_y="#7ee08f",
+    cut="#4fd8f0", rapid="#d88ae0", done="#ffd24a", tool="#ffffff", measure="#ffd24a",
+    highlight_line="#1f3a2a",
+    ribbon="#18241d", header="#111a14", canvas_top="#2a3a30", canvas_bottom="#0d140f",
+)
+
+OCEAN = Palette(
+    name="oceano", label="Oceano", dark=True,
+    window="#0a1719", surface="#102226", surface_alt="#162c31", elevated="#1b343a",
+    hover="#213f46", border="#1f3a40", border_strong="#35575f",
+    text="#e6f4f5", text_muted="#9fc0c4", text_disabled="#5e7f84",
+    accent="#14b8a6", accent_hover="#2cc7b5", accent_text="#04161a",
+    selection="#14454a", selection_text="#ffffff", focus="#4fd6c6",
+    danger="#ff7070", warning="#f2c14e", success="#52d08f", info="#6cc8ff",
+    canvas_bg="#12262b", grid_minor="#183037", grid_major="#233f47",
+    axis_x="#ff5f56", axis_y="#4fd27c",
+    cut="#ffd24a", rapid="#d88ae0", done="#7df0e0", tool="#ffffff", measure="#ffd24a",
+    highlight_line="#143a40",
+    ribbon="#122629", header="#0c1b1e", canvas_top="#1f3d44", canvas_bottom="#081315",
+)
+
+NEBULA = Palette(
+    name="nebulosa", label="Nebulosa (roxo)", dark=True,
+    window="#120f1c", surface="#1a1628", surface_alt="#221d33", elevated="#28223c",
+    hover="#30294a", border="#2d2643", border_strong="#463c66",
+    text="#efeaff", text_muted="#b2a8d1", text_disabled="#6f6690",
+    accent="#7c4ddb", accent_hover="#7045d6", accent_text="#ffffff",
+    selection="#3b2a6b", selection_text="#ffffff", focus="#b79cff",
+    danger="#ff7070", warning="#f4bf4f", success="#52d08f", info="#6cb8ff",
+    canvas_bg="#1c1830", grid_minor="#231e3a", grid_major="#2f2849",
+    axis_x="#ff5f56", axis_y="#4fd27c",
+    cut="#3ad7ef", rapid="#ff8bd1", done="#ffd24a", tool="#ffffff", measure="#ffd24a",
+    highlight_line="#2c2350",
+    accent_fg="#b79cff", ribbon="#1c1830", header="#140f22", canvas_top="#2e2650", canvas_bottom="#0e0b17",
+)
+
+SAND = Palette(
+    name="areia", label="Areia (claro quente)", dark=False,
+    window="#e6dfd3", surface="#f5f0e8", surface_alt="#fffcf7", elevated="#fffcf7",
+    hover="#ebe3d6", border="#d8cdbb", border_strong="#b7a88f",
+    text="#2a2118", text_muted="#5f5344", text_disabled="#a3967f",
+    accent="#b4530f", accent_hover="#9a470c", accent_text="#ffffff",
+    selection="#f3d9c2", selection_text="#2a1607", focus="#b4530f",
+    danger="#b3261e", warning="#7a4f00", success="#2e6b34", info="#1d5c96",
+    canvas_bg="#efe8dc", grid_minor="#e4dccd", grid_major="#d2c6b2",
+    axis_x="#c62828", axis_y="#2e7d32",
+    cut="#0b6f8f", rapid="#8a2b9c", done="#b45309", tool="#111111", measure="#a33a08",
+    highlight_line="#f6e6d4",
+    accent_fg="#94420b", ribbon="#f8f3eb", header="#ece4d6", canvas_top="#fffaf2", canvas_bottom="#d8cdb9",
+)
+
 HIGH_CONTRAST = Palette(
     name="alto contraste", label="Alto contraste", dark=True,
     window="#000000", surface="#000000", surface_alt="#0d0d0d", elevated="#000000",
@@ -212,7 +303,8 @@ HIGH_CONTRAST = Palette(
 
 # Bases escolhíveis (chave da preferência "theme" → paleta). "system" = claro/escuro do Windows.
 BASES: dict[str, Palette] = {"dark": DARK, "light": LIGHT, "graphite": GRAPHITE, "steel": STEEL,
-                             "midnight": MIDNIGHT}
+                             "midnight": MIDNIGHT, "fiap": FIAP, "fiap_light": FIAP_LIGHT,
+                             "forest": FOREST, "ocean": OCEAN, "nebula": NEBULA, "sand": SAND}
 
 # Cores de destaque: (chave, rótulo, cor-semente). ``None`` = a do próprio tema / personalizada.
 ACCENTS: tuple[tuple[str, str, str | None], ...] = (
@@ -227,6 +319,10 @@ ACCENTS: tuple[tuple[str, str, str | None], ...] = (
     ("purple", "Roxo", "#7b5cd6"),
     ("amber", "Âmbar", "#e0a100"),
     ("slate", "Grafite", "#7a828c"),
+    ("fuchsia", "Fúcsia (FIAP)", "#ed145b"),
+    ("teal", "Turquesa", "#14b8a6"),
+    ("lime", "Lima", "#7cb518"),
+    ("coral", "Coral", "#ff6f61"),
     ("custom", "Personalizada…", None),
 )
 ACCENT_SEEDS = {k: v for k, _l, v in ACCENTS if v}
@@ -883,7 +979,8 @@ def set_property(widget, name: str, value) -> None:  # type: ignore[no-untyped-d
 
 
 __all__ = [
-    "Palette", "DARK", "LIGHT", "GRAPHITE", "STEEL", "MIDNIGHT", "HIGH_CONTRAST", "BASES", "ACCENTS",
+    "Palette", "DARK", "LIGHT", "GRAPHITE", "STEEL", "MIDNIGHT", "FIAP", "FIAP_LIGHT", "FOREST", "OCEAN",
+    "NEBULA", "SAND", "HIGH_CONTRAST", "BASES", "ACCENTS",
     "Style", "derive_palette", "ROLE_COLORS", "ROLE_LABELS", "ThemeManager", "manager", "on_change",
     "palette", "qcolor", "set_property", "mono_font", "ui_font_family", "contrast_ratio", "SPACING",
     "drill_color", "drill_colors", "icon_tint", "mix", "shade", "ensure_contrast",

@@ -162,6 +162,11 @@ UI (`brokcam/ui/`):
   `save_all_gcode` (Ctrl+Shift+E) grava um `.nc` por caminho numa pasta, perguntando antes de sobrescrever.
 - **Deslocar/espelhar camada sem grupo** (`Project.set_layer_transform`) também move os caminhos dela
   (mesma lógica de `transform_layers`), para ficarem iguais aos regenerados ao reabrir o `.bcam`.
+- **Nomes padronizados** (`gcode/naming.py`, grupo `naming`): `JobEntry.name` devolve
+  `display_name` (ex.: `03_furo_broca0,9mm`) quando a numeração está ligada; `job.name` continua o
+  nome original e é o que vai para o `.bcam`. `Project._compute_job_names()` renumera em
+  add/remove/jobChanged/jobGeometryChanged e emite `jobNamesChanged`; use `jobs_in_order()` para
+  a ordem de usinagem (árvore, Programa completo, Salvar G-codes com o arquivo `00` do Frame).
 - **Troca de ferramenta no G-code:** identidade = (número, diâmetro, formato). Nunca só pelo número
   (isolamento T1 V-bit → furação T1 broca precisa pausar).
 - **Fresa em V = Z automático e travado:** com `tool_shape="vbit"` (sem laser) o usuário informa a

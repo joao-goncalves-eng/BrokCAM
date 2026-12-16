@@ -56,9 +56,15 @@ UI_GROUP = register(ParamGroup(
                   "Inventor). 'Seguir o sistema' acompanha o modo claro/escuro do Windows. Escuro e "
                   "Claro são cinzas neutros; Grafite é um cinza médio que cansa menos a vista em "
                   "sessões longas; Azul-aço lembra o Inventor clássico; Meia-noite é um escuro "
-                  "azulado. Todos têm contraste mínimo AA (4,5:1) em todo texto.",
+                  "azulado. FIAP é grafite quase preto com destaque fúcsia (há também a versão "
+                  "clara); Floresta (verde), Oceano (turquesa) e Nebulosa (roxo) são escuros "
+                  "coloridos; Areia é um claro de tom quente, que cansa menos que o branco puro. "
+                  "Todos têm contraste mínimo AA (4,5:1) em todo texto.",
                   choices=(("system", "Seguir o sistema"), ("dark", "Escuro"), ("light", "Claro"),
-                           ("graphite", "Grafite"), ("steel", "Azul-aço"), ("midnight", "Meia-noite"))),
+                           ("graphite", "Grafite"), ("steel", "Azul-aço"), ("midnight", "Meia-noite"),
+                           ("fiap", "FIAP (fúcsia e grafite)"), ("fiap_light", "FIAP claro"),
+                           ("forest", "Floresta"), ("ocean", "Oceano"), ("nebula", "Nebulosa (roxo)"),
+                           ("sand", "Areia (claro quente)"))),
         ParamSpec("accent", "Cor de destaque", "choice", "theme",
                   "Cor dos botões principais, da seleção, do foco e dos links. 'Padrão do tema' usa o "
                   "azul de cada tema. Qualquer cor escolhida é ajustada automaticamente (mais clara ou "
@@ -67,6 +73,8 @@ UI_GROUP = register(ParamGroup(
                   choices=(("theme", "Padrão do tema"), ("blue", "Azul (Autodesk)"), ("royal", "Azul royal"),
                            ("cyan", "Ciano"), ("green", "Verde"), ("orange", "Laranja"), ("red", "Vermelho"),
                            ("pink", "Rosa"), ("purple", "Roxo"), ("amber", "Âmbar"), ("slate", "Grafite"),
+                           ("fuchsia", "Fúcsia (FIAP)"), ("teal", "Turquesa"), ("lime", "Lima"),
+                           ("coral", "Coral"),
                            ("custom", "Personalizada"))),
         ParamSpec("accent_custom", "Cor personalizada", "str", "#0696d7",
                   "Cor de destaque no formato #RRGGBB (ex.: #0696d7), usada quando a cor de destaque é "

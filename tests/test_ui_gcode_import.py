@@ -84,7 +84,7 @@ def test_open_gcode_files_become_editable_jobs_grouped(win, gcode_files, tmp_pat
     assert len({e.group for e in win.project.layers}) == 1 and win.project.layers[0].group is not None
     roles = {os.path.basename(e.name).split(" ")[0]: e.role for e in win.project.layers}
     assert roles["board-PTH.nc"] == "drill"
-    j_iso = next(j for j in win.project.jobs if "F_Cu" in j.name)
+    j_iso = next(j for j in win.project.jobs if "F_Cu" in j.job.name)
     assert j_iso.job.settings["imported"] and j_iso.job.gcode == Path(gcode_files[0]).read_text()
     assert j_iso.estimate_s > 0
     # um Ctrl+Z desfaz a importação inteira

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from brokcam.core.model import DrillLayer, GeometryLayer, GerberLayer, Job
+from brokcam.gcode.naming import NAMING_GROUP, frame_name
 
 from . import backend, theme, units
 from .canvas import PROGRAM_KEY, CanvasView
@@ -733,6 +734,8 @@ class MainWindow(QMainWindow):
         p.jobRemoved.connect(self._on_job_removed)
         p.jobChanged.connect(self._on_job_changed)
         p.jobGeometryChanged.connect(self._on_job_geometry)
+        p.jobNamesChanged.connect(self._on_job_names_changed)
+        p.set_naming(self.settings.group_values(NAMING_GROUP))
         p.cleared.connect(self._on_cleared)
         p.modifiedChanged.connect(lambda _m: self._update_title())
         p.pathChanged.connect(lambda _p: self._update_title())
@@ -855,8 +858,7 @@ class MainWindow(QMainWindow):
         grp = QActionGroup(menu)
         self.theme_actions: dict[str, QAction] = {}
         spec = UI_GROUP.spec("theme")
-        bases = {"dark": theme.DARK, "light": theme.LIGHT, "graphite": theme.GRAPHITE, "steel": theme.STEEL,
-                 "midnight": theme.MIDNIGHT}
+        bases = theme.BASES
         for key, lab in spec.choices:
             pm = QPixmap(16, 16)
             pm.fill(Qt.GlobalColor.transparent)
@@ -1090,6 +1092,7 @@ class MainWindow(QMainWindow):
         dlg.applied.connect(lambda: self._apply_ui_settings())
         dlg.exec()
         dlg.deleteLater()
+        self.project.set_naming(self.settings.group_values(NAMING_GROUP))
         self.props.refresh()
 
     # =================================================================== janela
@@ -1333,7 +1336,7 @@ class MainWindow(QMainWindow):
         errors: list[str] = []
         pairs: list[tuple[LayerEntry, JobEntry]] = []
         rapid = float(self.settings.ui("rapid_rate"))
-        taken = {j.name for j in self.project.jobs}
+        taken = {j.job.name for j in self.project.jobs}
         for path, res in results:
             if isinstance(res, Exception):
                 errors.append(f"{os.path.basename(path)}: {res}")
@@ -1750,7 +1753,7 @@ class MainWindow(QMainWindow):
                     return
                 rapid = float(self.settings.ui("rapid_rate"))
                 entries = []
-                taken = {j.name for j in self.project.jobs}
+                taken = {j.job.name for j in self.project.jobs}
                 self.undo.beginMacro("Furação por broca" if op.key == "drilling" else f"{op.title} ({len(jobs)})")
                 try:
                     for job in jobs:
@@ -1798,7 +1801,7 @@ class MainWindow(QMainWindow):
 
     def _unique_job_name(self, name: str, taken: set[str] | None = None) -> str:
         """``name`` ou ``name (2)``, ``name (3)``… se já houver um caminho com esse nome."""
-        taken = taken if taken is not None else {j.name for j in self.project.jobs}
+        taken = taken if taken is not None else {j.job.name for j in self.project.jobs}
         if name not in taken:
             return name
         n = 2
@@ -1858,7 +1861,8 @@ class MainWindow(QMainWindow):
         post = self._post_values()
         rapid = float(self.settings.ui("rapid_rate"))
         order = {"isolation": 0, "ncc": 1, "drilling": 2, "cutout": 3}
-        ordered = sorted(jobs, key=lambda j: order.get(j.job.operation, 9))
+        ordered = (self.project.jobs_in_order(jobs) if self.project.naming is not None
+                   else sorted(jobs, key=lambda j: order.get(j.job.operation, 9)))
 
         def work(progress: Any, cancel: Any) -> tuple[str, float]:
             progress(0.1, "Gerando programa…")
@@ -1956,11 +1960,19 @@ class MainWindow(QMainWindow):
         if grp is None:
             QMessageBox.information(self, "G-code", "O pós-processador GRBL ainda não está disponível.")
             return
+        jobs = self.project.jobs_in_order(jobs)
+        naming = self.project.naming
+        # arquivo 00 = teste de borda, só quando o projeto inteiro é salvo de uma vez
+        frame = (naming is not None and bool(naming.get("frame_file", True))
+                 and {j.id for j in jobs} == {j.id for j in self.project.jobs})
         folder = QFileDialog.getExistingDirectory(
             self, f"Pasta para salvar {len(jobs)} G-code{'s' if len(jobs) != 1 else ''}", self.last_dir)
         if not folder:
             return
         names: list[str] = []
+        if frame:
+            names.append(safe_gcode_filename(frame_name(naming, len(self.project.jobs),
+                                                        self.project.project_name())))
         for j in jobs:
             base = safe_gcode_filename(j.name)
             n, cand = 2, base
@@ -1988,9 +2000,13 @@ class MainWindow(QMainWindow):
                         while os.path.exists(f"{stem}_{n}.nc") or f"{stem}_{n}.nc" in paths:
                             n += 1
                         paths[k] = f"{stem}_{n}.nc"
+        frame_path = paths.pop(0) if frame else ""
         post = self._post_values()
         rapid = float(self.settings.ui("rapid_rate"))
         todo = [(j, j.job) for j in jobs]
+        frame_vals = dict(getattr(self.machine, "_frame_values", {}) or {})
+        frame_vals["source"] = "program"
+        machine_kind = self.machine.machine_kind() if hasattr(self.machine, "machine_kind") else "grbl"
 
         def work(progress: Any, cancel: Any) -> list[tuple[str, float]]:
             out: list[tuple[str, float]] = []
@@ -2007,6 +2023,8 @@ class MainWindow(QMainWindow):
 
         def done(res: list[tuple[str, float]]) -> None:
             saved: list[str] = []
+            if frame_path:
+                saved += self._save_frame_file(frame_path, [t for t, _e in res], frame_vals, machine_kind)
             for (j, _job), (text, est), path in zip(todo, res, paths):
                 if not j.job.gcode:
                     j.job.gcode = text
@@ -2030,6 +2048,22 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage(f"{len(saved)} G-code(s) salvos em {folder}", 6000)
 
         self._submit(f"Salvando {len(jobs)} G-code(s)", work, done)
+
+    def _save_frame_file(self, path: str, programs: list[str], values: dict[str, Any], kind: str) -> list[str]:
+        """Grava o arquivo 00: contorno da área de todos os ``programs`` (ferramenta acima da placa)."""
+        from brokcam.gcode.frame import cut_bounds, frame_program
+        bs = [b for t in programs if (b := cut_bounds(t)) is not None]
+        if not bs:
+            return []
+        b = (min(x[0] for x in bs), min(x[1] for x in bs), max(x[2] for x in bs), max(x[3] for x in bs))
+        try:
+            res = frame_program(b, values, kind)
+            with open(path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write("\n".join(res.lines) + "\n")
+        except (OSError, ValueError) as exc:
+            log.warning("Teste de borda não foi salvo (%s): %s", path, exc)
+            return []
+        return [path]
 
     def save_job_gcode(self, job_id: int) -> None:
         j = self.project.job(job_id)
@@ -2169,6 +2203,7 @@ class MainWindow(QMainWindow):
         src = self.project.layer(j.source_id)
         self.project_panel.add_job(j, src.name if src else "")
         self._sync_gcode_tree()
+        self._order_job_tree()
         self._update_actions()
 
     def _on_job_removed(self, job_id: int) -> None:
@@ -2185,6 +2220,22 @@ class MainWindow(QMainWindow):
         if isinstance(self.props.entry, JobEntry) and self.props.entry.id == job_id:
             self.props.show_empty()
         self._update_actions()
+
+    def _on_job_names_changed(self) -> None:
+        """Numeração/nomes padronizados mudaram: atualiza árvore, G-code e propriedades."""
+        for j in self.project.jobs:
+            self.project_panel.update_job(j)
+        self._sync_gcode_tree()
+        self._order_job_tree()
+        if self.gcode_source[0] == "job" and (j := self.project.job(self.gcode_source[1])) is not None:
+            self.gcode_name = j.name
+        if isinstance(self.props.entry, JobEntry):
+            self.props.refresh()
+
+    def _order_job_tree(self) -> None:
+        ids = [j.id for j in self.project.jobs_in_order()]
+        self.project_panel.order_items("geometry", "job", ids)
+        self.project_panel.order_items("gcode", "gcode", ids)
 
     def _on_job_changed(self, j: JobEntry) -> None:
         self.canvas.set_item_visible(j.id, j.visible)
