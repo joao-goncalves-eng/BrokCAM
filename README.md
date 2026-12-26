@@ -9,7 +9,7 @@
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![Qt](https://img.shields.io/badge/PySide6-Qt%206-41CD52?logo=qt&logoColor=white)
 ![GRBL](https://img.shields.io/badge/GRBL-1.1-orange)
-![Testes](https://img.shields.io/badge/testes-349%20passando-238636)
+![Testes](https://img.shields.io/badge/testes-400%2B%20passando-238636)
 ![Licença](https://img.shields.io/badge/licença-MIT-lightgrey)
 
 ![Tela principal do BrokCAM](docs/screenshots/main_dark.png)
@@ -147,8 +147,8 @@ brokcam/core/      modelo de dados (mm), parâmetros documentados (ParamSpec)
 ```
 
 **Stack:** Python 3.11 · PySide6 (Qt 6) · shapely 2 · numpy · pyserial · pytest.
-**Tamanho:** ~25 mil linhas de código e ~4 mil de testes (327 testes, incluindo testes de
-interface em modo offscreen e cenários de máquina no simulador).
+**Tamanho:** mais de 30 mil linhas de código e 6 mil de testes (mais de 400 testes, incluindo
+testes de interface em modo offscreen e cenários de máquina no simulador).
 
 Detalhes em [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -165,12 +165,13 @@ Em desenvolvimento ativo (versões 0.x). Veja o [histórico de versões](CHANGEL
 [releases](https://github.com/joao-goncalves-eng/BrokCAM/releases) e
 [como as versões são numeradas](docs/VERSIONAMENTO.md).
 
-> ⚠️ Conexão e leitura de configurações já foram testadas numa MKS DLC32 real, mas envio de
-> programa, sonda e heightmap até agora só foram validados no simulador. Faça um corte de teste
+> ⚠️ O programa já cortou placas reais, e o fluxo completo foi conferido numa Roland MDX-40A. A
+> sonda Z e o heightmap em GRBL foram testados principalmente no simulador. Faça um corte de teste
 > numa sobra de placa antes do primeiro uso.
 
 ### Próximos passos
-- [ ] Validar o fluxo completo cortando placas reais
+- [x] Validar o fluxo completo cortando placa real (Roland MDX-40A)
+- [ ] Validar sonda Z e heightmap em mais máquinas GRBL
 - [ ] Importar DXF, SVG e PDF
 - [ ] Furos fresados em hélice
 - [x] Instalador para Windows e pacote para Linux, publicados automaticamente a cada versão
@@ -180,7 +181,10 @@ Em desenvolvimento ativo (versões 0.x). Veja o [histórico de versões](CHANGEL
 
 O fluxo de trabalho foi estudado a partir do [FlatCAM](http://flatcam.org) 8.994
 (MIT — Juan Pablo Caram e Marius Stanciu). O BrokCAM é código novo, com outra arquitetura;
-nenhum código do FlatCAM é distribuído neste repositório.
+nenhum código do FlatCAM é distribuído neste repositório. O projeto original segue ativo como
+[FlatCAM Evo](https://forum.kicad.info/t/resumed-flatcam-beta-maintenance-as-flatcam-evo/72366).
+
+Desenvolvido com apoio de agentes de IA, com decisões de projeto, revisão e testes de bancada do autor.
 
 ## Autor
 
@@ -197,7 +201,7 @@ Projeto que junta as áreas que mais me interessam: eletrônica, mecânica e pro
 <summary><b>English summary</b></summary>
 
 BrokCAM is a desktop CAM for making printed circuit boards at home on GRBL 1.1 CNC routers and
-lasers. It reads Gerber and Excellon files, generates isolation, copper-clearing, drilling and
+lasers, with USB support for the Roland MDX-40A. It reads Gerber and Excellon files, generates isolation, copper-clearing, drilling and
 cutout toolpaths, post-processes them to GRBL G-code and streams the program to the machine over
 USB or WiFi, with probing, heightmap autoleveling and a guided machine-setup wizard. Written in
 Python 3.11 with PySide6 and shapely 2. The interface is in Brazilian Portuguese. MIT licensed.
